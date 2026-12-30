@@ -1,329 +1,134 @@
-import { parse, type MathNode } from 'mathjs';
-import type { ParsedGraph, Plane, RelOp } from '../types';
+import { compile, type Compiled } from './compile';
+import type { Axis, ParsedGraph, Plane, RelOp } from '../types';
 
-const SPATIAL = new Set(['x', 'y', 'z']);
-const RESERVED = new Set([
-  'x', 'y', 'z',
-  'pi', 'e', 'i', 'true', 'false', 'infinity', 'inf', 'nan',
-  'sin', 'cos', 'tan', 'cot', 'sec', 'csc',
-  'asin', 'acos', 'atan', 'acot', 'asec', 'acsc', 'atan2',
-  'sinh', 'cosh', 'tanh', 'coth', 'sech', 'csch',
-  'asinh', 'acosh', 'atanh',
-  'log', 'log10', 'log2', 'ln', 'sqrt', 'cbrt', 'abs',
-  'floor', 'ceil', 'round', 'exp', 'sign', 'min', 'max',
-  'pow', 'mod', 'gcd', 'lcm', 'hypot', 'gamma', 'factorial',
-]);
+const AXES: Axis[] = ['x', 'y', 'z'];
+const SUP: Record<string, string> = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9', '⁻': '-', 'ⁿ': 'n' };
 
-/** Normalize common notation into mathjs-friendly syntax. */
+/** Accept what people really type or paste: superscripts, unicode signs, |x|. */
 export function normalizeExpression(raw: string): string {
-  let s = raw.trim();
-  s = s.replace(/π/g, 'pi');
-  s = s.replace(/−/g, '-');
-  s = s.replace(/×/g, '*');
-  s = s.replace(/÷/g, '/');
-  s = s.replace(/≤/g, '<=');
-  s = s.replace(/≥/g, '>=');
-  s = s.replace(/≠/g, '!=');
-  s = s.replace(/\u2212/g, '-');
-  return s;
+  let s = raw.trim()
+    .replace(/[⁰¹²³⁴-⁹⁻ⁿ]+/g, (m) => `^(${[...m].map((c) => SUP[c]).join('')})`)
+    .replace(/π/g, ' pi ').replace(/τ/g, ' tau ').replace(/φ/g, ' phi ').replace(/θ/g, 't')
+    .replace(/[−–]/g, '-').replace(/[×·⋅]/g, '*').replace(/÷/g, '/')
+    .replace(/≤/g, '<=').replace(/≥/g, '>=').replace(/=</g, '<=').replace(/=>/g, '>=')
+    .replace(/√\s*\(/g, 'sqrt(').replace(/√\s*([\w.]+)/g, 'sqrt($1)').replace(/\*\*/g, '^');
+  s = s.replace(/\|([^|]+)\|/g, 'abs($1)');
+  return s.trim();
 }
 
-/** Split a raw string on the top-level (paren-depth 0) relational operator. */
-function splitRelational(s: string): { lhs: string; op: RelOp; rhs: string } | null {
-  let depth = 0;
-  for (let idx = 0; idx < s.length; idx++) {
-    const c = s[idx];
+function splitRelation(s: string): { lhs: string; op: RelOp; rhs: string } | null {
+  let depth = 0, piecewise = false;
+  for (const c of s) { if (c === '(') depth++; else if (c === ')') depth--; else if (c === '?' && !depth) piecewise = true; }
+  depth = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
     if (c === '(' || c === '[') depth++;
     else if (c === ')' || c === ']') depth--;
-    if (depth !== 0) continue;
-    // check two-char ops first
-    const two = s.slice(idx, idx + 2);
-    if ((two === '<=' || two === '>=') && depth === 0) {
-      return { lhs: s.slice(0, idx), op: two as RelOp, rhs: s.slice(idx + 2) };
-    }
+    if (depth) continue;
     if (c === '<' || c === '>') {
-      return { lhs: s.slice(0, idx), op: c as RelOp, rhs: s.slice(idx + 1) };
+      const eq = s[i + 1] === '=';
+      if (piecewise) return null; /* the test of a piecewise formula */
+      return { lhs: s.slice(0, i), op: (eq ? c + '=' : c) as RelOp, rhs: s.slice(i + (eq ? 2 : 1)) };
     }
-    if (c === '=' && s[idx + 1] !== '=' && s[idx - 1] !== '=' && s[idx-1] !== '<' && s[idx-1] !== '>' && s[idx+1] !== '<' && s[idx+1] !== '>') {
-      return { lhs: s.slice(0, idx), op: '=', rhs: s.slice(idx + 1) };
-    }
+    if (c === '=' && s[i + 1] !== '=' && s[i - 1] !== '=') return { lhs: s.slice(0, i), op: '=', rhs: s.slice(i + 1) };
   }
   return null;
 }
 
-function extractSymbols(node: MathNode): Set<string> {
-  const symbols = new Set<string>();
-  node.traverse((n: MathNode) => {
-    if (n.type === 'FunctionNode') {
-      // skip the function name itself, but still traverse args (traverse continues automatically)
-      return;
-    }
-    if (n.type === 'SymbolNode') {
-      const name = (n as unknown as { name: string }).name;
-      if (!RESERVED.has(name.toLowerCase()) || SPATIAL.has(name)) {
-        if (!isFunctionNameUsage(node, n)) symbols.add(name);
-      }
-    }
-  });
-  return symbols;
-}
-
-function isFunctionNameUsage(root: MathNode, target: MathNode): boolean {
-  let found = false;
-  root.traverse((n: MathNode) => {
-    if (n.type === 'FunctionNode') {
-      const fnNode = (n as unknown as { fn: MathNode }).fn;
-      if (fnNode === target) found = true;
-    }
-  });
-  return found;
-}
-
-/** Detect a parenthesized tuple like (cos(t), sin(t)) or (cos(t), sin(t), t). */
-function tryParseTuple(s: string): string[] | null {
-  const trimmed = s.trim();
-  if (!trimmed.startsWith('(') || !trimmed.endsWith(')')) return null;
-  const inner = trimmed.slice(1, -1);
-  const parts: string[] = [];
-  let depth = 0;
-  let cur = '';
-  for (const c of inner) {
+function splitTuple(s: string): string[] | null {
+  const t = s.trim();
+  if (!/^[([].*[)\]]$/s.test(t)) return null;
+  const out: string[] = []; let depth = 0, cur = '';
+  for (const c of t.slice(1, -1)) {
     if (c === '(' || c === '[') depth++;
     if (c === ')' || c === ']') depth--;
-    if (c === ',' && depth === 0) {
-      parts.push(cur);
-      cur = '';
-    } else {
-      cur += c;
-    }
+    if (depth < 0) return null; /* "(a)(b)" is a product, not a tuple */
+    if (c === ',' && !depth) { out.push(cur); cur = ''; } else cur += c;
   }
-  parts.push(cur);
-  if (parts.length < 2 || parts.length > 3) return null;
-  return parts.map((p) => p.trim());
+  out.push(cur);
+  return out.length === 2 || out.length === 3 ? out.map((p) => p.trim()) : null;
 }
 
-function compileSafe(exprStr: string): { fn: (scope: Record<string, number>) => number; node: MathNode } {
-  const node = parse(exprStr);
-  const compiled = node.compile();
-  const fn = (scope: Record<string, number>): number => {
-    try {
-      const result = compiled.evaluate(scope);
-      if (typeof result === 'object' && result !== null && 're' in result) {
-        const c = result as { re: number; im: number };
-        if (Math.abs(c.im) > 1e-9) return NaN; // discard non-real results
-        return Number.isFinite(c.re) ? c.re : NaN;
-      }
-      const num = Number(result);
-      return Number.isFinite(num) ? num : NaN;
-    } catch {
-      return NaN;
-    }
-  };
-  return { fn, node };
+const has = (cs: Compiled[], v: string) => cs.some((c) => c.used.includes(v));
+const frees = (cs: Compiled[]) => [...new Set(cs.flatMap((c) => c.free))];
+const planeOf = (vars: string[]): Plane => (!vars.includes('z') ? 'xy' : vars.includes('y') ? 'yz' : 'xz');
+const none = (kind: 'empty' | 'error', error?: string): ParsedGraph => ({ kind, spatialVars: [], freeVars: [], error });
+const isName = (s: string) => /^[A-Za-z\u0370-\u03ff][\w\u0370-\u03ff]*$/.test(s);
+
+/** t, u and v are ordinary sliders unless the formula is a tuple. */
+function plain(c: Compiled): Compiled {
+  const extra = c.used.filter((s) => 'tuv'.includes(s));
+  if (!extra.length) return c;
+  return { ...c, used: c.used.filter((s) => !extra.includes(s)), free: [...c.free, ...extra], make: (p) => { const f = c.make(p), t = p.t ?? 1, u = p.u ?? 1, v = p.v ?? 1; return (x, y, z) => f(x, y, z, t, u, v); } };
 }
 
-export function parseGraphExpression(
-  rawInput: string,
-  knownParams: Set<string>
-): ParsedGraph {
-  const raw = normalizeExpression(rawInput);
-  if (!raw) return { kind: 'empty', spatialVars: [], freeVars: [] };
-
+export function parseGraphExpression(input: string, params: Record<string, number> = {}): ParsedGraph {
+  const raw = normalizeExpression(input);
+  if (!raw) return none('empty');
   try {
-    // Parametric tuple, e.g. (cos(t), sin(t)) or (cos(t), sin(t), t)
-    const rel = splitRelational(raw);
-    let tupleSource = raw;
-    if (rel && /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(rel.lhs.trim())) {
-      // form like p(t) = (..., ...) -- ignore lhs name, use rhs tuple
-      tupleSource = rel.rhs.trim();
-    }
-    const tuple = tryParseTuple(tupleSource);
-    if (tuple) {
-      const compiledParts = tuple.map((p) => compileSafe(p));
-      const allSymbols = new Set<string>();
-      compiledParts.forEach(({ node }) => extractSymbols(node).forEach((s) => allSymbols.add(s)));
-      const paramVar = allSymbols.has('t') ? 't' : [...allSymbols].find((s) => !SPATIAL.has(s));
-      if (paramVar) {
-        const freeVars = [...allSymbols].filter((s) => s !== paramVar);
-        if (tuple.length === 2) {
-          return {
-            kind: 'parametric2d',
-            spatialVars: ['x', 'y'],
-            freeVars,
-            evalParamX: compiledParts[0].fn,
-            evalParamY: compiledParts[1].fn,
-          };
-        } else {
-          return {
-            kind: 'parametric3d',
-            spatialVars: ['x', 'y', 'z'],
-            freeVars,
-            evalParamX: compiledParts[0].fn,
-            evalParamY: compiledParts[1].fn,
-            evalParamZ: compiledParts[2].fn,
-          };
-        }
-      }
-    }
+    const rel = splitRelation(raw);
+    const tuple = splitTuple(rel && rel.op === '=' && /^[A-Za-z]\w*(\s*\([\w\s,]*\))?$/.test(rel.lhs.trim()) ? rel.rhs : raw);
+    if (tuple) return parseTuple(tuple);
 
     if (!rel) {
-      // bare expression -> implicit F(...) = 0
-      const { fn, node } = compileSafe(raw);
-      const symbols = extractSymbols(node);
-      const spatialVars = [...symbols].filter((s) => SPATIAL.has(s));
-      const freeVars = [...symbols].filter((s) => !SPATIAL.has(s));
-      if (spatialVars.length === 0) {
-        return { kind: 'empty', spatialVars: [], freeVars, error: 'No graphing variable found' };
-      }
-      return buildFromDiff(fn, spatialVars, freeVars, '=');
+      const c = plain(compile(raw));
+      if (!c.used.length) return none('empty', 'Nothing to draw yet: use x, y or z');
+      return implicit(c.make, c.used, c.free, '=');
     }
+    /* z = f(x, y) may also be written f(x, y) = … */
+    let lhs = rel.lhs.trim(); const rhs = rel.rhs.trim();
+    const call = lhs.match(/^[fgh]\s*\(\s*([xyz])\s*(?:,\s*([xyz])\s*)?\)$/);
+    if (call && rel.op === '=') lhs = call[2] ? AXES.find((a) => a !== call[1] && a !== call[2])! : call[1] === 'y' ? 'x' : call[1] === 'x' ? 'y' : 'x';
+    if (!lhs || !rhs) return none('error', 'Finish the other side of the equation');
 
-    const lhsTrim = rel.lhs.trim();
-    const rhsTrim = rel.rhs.trim();
+    const R = plain(compile(rhs));
+    if (rel.op === '=' && isName(lhs) && !AXES.includes(lhs as Axis) && !R.used.length && !/^[xyz]{2,}$/.test(lhs)) {
+      const v = R.make(params)();
+      if (['e', 'pi'].includes(lhs)) return none('error', `${lhs} is already a constant`);
+      return { kind: 'parameter', spatialVars: [], freeVars: R.free.filter((f) => f !== lhs), paramName: lhs, paramValue: Number.isFinite(v) ? v : 0 };
+    }
+    const L = plain(compile(lhs));
+    const used = AXES.filter((a) => L.used.includes(a) || R.used.includes(a)), free = frees([L, R]);
+    if (!used.length) return none('empty', 'Nothing to draw yet: use x, y or z');
 
-    // Parameter definition: ident = expr(no spatial vars)
-    if (rel.op === '=' && /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(lhsTrim) && !SPATIAL.has(lhsTrim)) {
-      const { fn: rhsFn, node: rhsNode } = compileSafe(rhsTrim);
-      const rhsSymbols = extractSymbols(rhsNode);
-      const hasSpatial = [...rhsSymbols].some((s) => SPATIAL.has(s));
-      if (!hasSpatial) {
-        const scope: Record<string, number> = {};
-        knownParams.forEach((p) => (scope[p] = 1));
-        const val = rhsFn(scope);
-        return {
-          kind: 'parameter',
-          spatialVars: [],
-          freeVars: [...rhsSymbols],
-          paramName: lhsTrim,
-          paramValue: Number.isFinite(val) ? val : 0,
-        };
+    if (rel.op === '=') {
+      for (const [a, other] of [[lhs, R], [rhs, L]] as const) {
+        if (!AXES.includes(a as Axis) || other.used.includes(a)) continue;
+        const rest = used.filter((v) => v !== a);
+        if (rest.length === 1) return { kind: 'explicit2d', plane: planeOf([a, ...rest]), spatialVars: [a, ...rest], freeVars: free, explicitVar: a as Axis, value: other.make };
+        return { kind: 'explicit3d', spatialVars: [a, ...AXES.filter((v) => v !== a)], freeVars: free, explicitVar: a as Axis, value: other.make };
       }
     }
-
-    const { fn: lhsFn, node: lhsNode } = compileSafe(lhsTrim);
-    const { fn: rhsFn, node: rhsNode } = compileSafe(rhsTrim);
-    const lhsSymbols = extractSymbols(lhsNode);
-    const rhsSymbols = extractSymbols(rhsNode);
-    const allSymbols = new Set([...lhsSymbols, ...rhsSymbols]);
-    const spatialVars = [...allSymbols].filter((s) => SPATIAL.has(s));
-    const freeVars = [...allSymbols].filter((s) => !SPATIAL.has(s));
-
-    if (spatialVars.length === 0) {
-      return { kind: 'empty', spatialVars: [], freeVars, error: 'No graphing variable found' };
-    }
-
-    const diffFn = (scope: Record<string, number>) => lhsFn(scope) - rhsFn(scope);
-
-    // Explicit form detection: one side is a bare spatial symbol not present on other side
-    const lhsIsBareSpatial = SPATIAL.has(lhsTrim) && !rhsSymbols.has(lhsTrim);
-    const rhsIsBareSpatial = SPATIAL.has(rhsTrim) && !lhsSymbols.has(rhsTrim);
-
-    if (rel.op === '=' && (lhsIsBareSpatial || rhsIsBareSpatial)) {
-      const explicitVar = (lhsIsBareSpatial ? lhsTrim : rhsTrim) as 'x' | 'y' | 'z';
-      const exprFn = lhsIsBareSpatial ? rhsFn : lhsFn;
-      const otherVars = spatialVars.filter((v) => v !== explicitVar);
-      if (otherVars.length <= 2) {
-        return buildExplicit(exprFn, explicitVar, otherVars, freeVars);
-      }
-    }
-
-    return buildFromDiff(diffFn, spatialVars, freeVars, rel.op);
-  } catch (err) {
-    return {
-      kind: 'error',
-      spatialVars: [],
-      freeVars: [],
-      error: err instanceof Error ? err.message : 'Parse error',
-    };
+    return implicit((p) => { const l = L.make(p), r = R.make(p); return (x, y, z) => l(x, y, z) - r(x, y, z); }, used, free, rel.op);
+  } catch (e) {
+    return none('error', friendly(e));
   }
 }
 
-function buildExplicit(
-  exprFn: (scope: Record<string, number>) => number,
-  explicitVar: 'x' | 'y' | 'z',
-  otherVars: string[],
-  freeVars: string[]
-): ParsedGraph {
-  const ALL_AXES: ('x' | 'y' | 'z')[] = ['x', 'y', 'z'];
-  const remaining = ALL_AXES.filter((a) => a !== explicitVar);
-
-  // Two independent spatial vars -> a full 3D surface (works for any dependent axis).
-  if (otherVars.length === 2) {
-    return {
-      kind: 'explicit3d',
-      spatialVars: [explicitVar, ...otherVars],
-      freeVars,
-      explicitVar,
-      evalExplicit: exprFn,
-    };
-  }
-
-  // No other spatial vars -> a constant-coordinate plane (e.g. x = 3), spanning both
-  // remaining axes. Rendered the same way as a general 3D surface (a flat one).
-  if (otherVars.length === 0) {
-    return {
-      kind: 'explicit3d',
-      spatialVars: [explicitVar, ...remaining],
-      freeVars,
-      explicitVar,
-      evalExplicit: exprFn,
-    };
-  }
-
-  // Exactly one other spatial var -> a genuine 2D curve, living on whichever of the
-  // three coordinate planes (xy, xz, yz) is spanned by {explicitVar, other}.
-  const other = otherVars[0] as 'x' | 'y' | 'z';
-  let plane: Plane;
-  if ((explicitVar === 'x' && other === 'y') || (explicitVar === 'y' && other === 'x')) plane = 'xy';
-  else if ((explicitVar === 'x' && other === 'z') || (explicitVar === 'z' && other === 'x')) plane = 'xz';
-  else plane = 'yz';
-
-  return {
-    kind: 'explicit2d',
-    plane,
-    spatialVars: [explicitVar, other],
-    freeVars,
-    explicitVar,
-    evalExplicit: exprFn,
-  };
+function implicit(diff: ParsedGraph['diff'], used: string[], freeVars: string[], op: RelOp): ParsedGraph {
+  const eq = op === '=', spatialVars = AXES.filter((a) => used.includes(a));
+  if (spatialVars.length === 3) return { kind: eq ? 'implicit3d' : 'inequality3d', spatialVars, freeVars, op, diff };
+  return { kind: eq ? 'implicit2d' : 'inequality2d', plane: planeOf(spatialVars), spatialVars, freeVars, op, diff };
 }
 
-function buildFromDiff(
-  diffFn: (scope: Record<string, number>) => number,
-  spatialVars: string[],
-  freeVars: string[],
-  op: RelOp
-): ParsedGraph {
-  const isEq = op === '=';
-  const dims = spatialVars.length;
+function parseTuple(src: string[]): ParsedGraph {
+  let cs = src.map(compile);
+  const spatial = AXES.filter((a) => has(cs, a)), uv = has(cs, 'u') && has(cs, 'v');
+  const out = (kind: ParsedGraph['kind'], freeVars = frees(cs)): ParsedGraph => ({ kind, spatialVars: src.length === 3 ? ['x', 'y', 'z'] : ['x', 'y'], freeVars, parts: cs.map((c) => c.make) });
+  if (spatial.length) { cs = cs.map(plain); return out('vectorField'); }
+  if (uv && src.length === 3) return out('parametricSurface');
+  if (has(cs, 't') || has(cs, 'u') || has(cs, 'v')) {
+    const only = has(cs, 't') ? 't' : has(cs, 'u') ? 'u' : 'v';
+    if (only !== 't') cs = cs.map((c) => ({ ...c, make: (p) => { const f = c.make(p); return (_x, _y, _z, t) => f(0, 0, 0, 0, t, t); } }));
+    return out(src.length === 3 ? 'parametric3d' : 'parametric2d');
+  }
+  return out('point');
+}
 
-  if (dims <= 2 && !spatialVars.includes('z')) {
-    return {
-      kind: isEq ? 'implicit2d' : 'inequality2d',
-      plane: 'xy',
-      spatialVars,
-      freeVars,
-      op,
-      evalDiff: diffFn,
-    };
-  }
-  if (dims <= 2 && spatialVars.includes('z')) {
-    const plane = spatialVars.includes('x') ? 'xz' : 'yz';
-    return {
-      kind: isEq ? 'implicit2d' : 'inequality2d',
-      plane,
-      spatialVars,
-      freeVars,
-      op,
-      evalDiff: diffFn,
-    };
-  }
-  // 3 spatial vars
-  return {
-    kind: isEq ? 'implicit3d' : 'inequality3d',
-    spatialVars,
-    freeVars,
-    op,
-    evalDiff: diffFn,
-  };
+function friendly(e: unknown): string {
+  const m = e instanceof Error ? e.message : String(e);
+  if (/Unexpected end|Value expected/i.test(m)) return 'Keep typing: something is missing at the end';
+  if (/Parenthesis \)/i.test(m)) return 'A closing bracket ) is missing';
+  if (/Unexpected|Syntax/i.test(m)) return `Check this part: ${m.replace(/^SyntaxError:\s*/, '').replace(/\(char (\d+)\)/, 'near character $1').toLowerCase()}`;
+  return m;
 }

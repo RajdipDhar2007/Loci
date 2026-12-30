@@ -1,14 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import { parseGraphExpression } from '../math/engine';
 
-const noParams = new Set<string>();
+const noParams = {};
 
 describe('graph type detection', () => {
   it('detects explicit 2D function y = f(x)', () => {
     const p = parseGraphExpression('y = x^2', noParams);
     expect(p.kind).toBe('explicit2d');
     expect(p.plane).toBe('xy');
-    expect(p.evalExplicit?.({ x: 3 })).toBeCloseTo(9);
+    expect(p.value?.({})(3)).toBeCloseTo(9);
   });
 
   it('detects explicit 2D function x = f(y)', () => {
@@ -20,7 +20,7 @@ describe('graph type detection', () => {
   it('detects implicit 2D equation', () => {
     const p = parseGraphExpression('x^2 + y^2 = 25', noParams);
     expect(p.kind).toBe('implicit2d');
-    expect(p.evalDiff?.({ x: 3, y: 4 })).toBeCloseTo(0);
+    expect(p.diff?.({})(3, 4)).toBeCloseTo(0);
   });
 
   it('detects explicit XZ-plane curve z = sin(x)', () => {
@@ -28,7 +28,7 @@ describe('graph type detection', () => {
     expect(p.kind).toBe('explicit2d');
     expect(p.plane).toBe('xz');
     expect(p.explicitVar).toBe('z');
-    expect(p.evalExplicit?.({ x: 0 })).toBeCloseTo(0);
+    expect(p.value?.({})(0)).toBeCloseTo(0);
   });
 
   it('detects explicit XZ-plane curve x = z^2', () => {
@@ -85,13 +85,13 @@ describe('graph type detection', () => {
   it('detects explicit 3D surface z = f(x,y)', () => {
     const p = parseGraphExpression('z = x^2 + y^2', noParams);
     expect(p.kind).toBe('explicit3d');
-    expect(p.evalExplicit?.({ x: 2, y: 1 })).toBeCloseTo(5);
+    expect(p.value?.({})(2, 1)).toBeCloseTo(5);
   });
 
   it('detects implicit 3D surface (sphere)', () => {
     const p = parseGraphExpression('x^2 + y^2 + z^2 = 25', noParams);
     expect(p.kind).toBe('implicit3d');
-    expect(p.evalDiff?.({ x: 0, y: 0, z: 5 })).toBeCloseTo(0);
+    expect(p.diff?.({})(0, 0, 5)).toBeCloseTo(0);
   });
 
   it('detects 3D inequality (volume)', () => {
@@ -121,8 +121,8 @@ describe('graph type detection', () => {
   it('detects 2D parametric curves', () => {
     const p = parseGraphExpression('(cos(t), sin(t))', noParams);
     expect(p.kind).toBe('parametric2d');
-    expect(p.evalParamX?.({ t: 0 })).toBeCloseTo(1);
-    expect(p.evalParamY?.({ t: 0 })).toBeCloseTo(0);
+    expect(p.parts?.[0]({})(0, 0, 0, 0)).toBeCloseTo(1);
+    expect(p.parts?.[1]({})(0, 0, 0, 0)).toBeCloseTo(0);
   });
 
   it('detects 3D parametric curves (helix)', () => {
@@ -133,7 +133,7 @@ describe('graph type detection', () => {
   it('handles bare implicit expression with no relation', () => {
     const p = parseGraphExpression('x^2 + y^2 - 9', noParams);
     expect(p.kind).toBe('implicit2d');
-    expect(p.evalDiff?.({ x: 3, y: 0 })).toBeCloseTo(0);
+    expect(p.diff?.({})(3, 0)).toBeCloseTo(0);
   });
 
   it('gracefully reports invalid/malformed syntax', () => {
@@ -156,13 +156,13 @@ describe('graph type detection', () => {
   it('handles division by zero without throwing', () => {
     const p = parseGraphExpression('y = 1/x', noParams);
     expect(p.kind).toBe('explicit2d');
-    const val = p.evalExplicit?.({ x: 0 });
+    const val = p.value?.({})(0);
     expect(Number.isFinite(val as number)).toBe(false);
   });
 
   it('handles invalid sqrt domain without throwing', () => {
     const p = parseGraphExpression('y = sqrt(x)', noParams);
-    const val = p.evalExplicit?.({ x: -4 });
+    const val = p.value?.({})(-4);
     expect(Number.isFinite(val as number)).toBe(false);
   });
 
@@ -175,11 +175,38 @@ describe('graph type detection', () => {
 
   it('supports pi and e constants', () => {
     const p = parseGraphExpression('y = pi*x + e', noParams);
-    expect(p.evalExplicit?.({ x: 0 })).toBeCloseTo(Math.E);
+    expect(p.value?.({})(0)).toBeCloseTo(Math.E);
   });
 
   it('supports empty input', () => {
     const p = parseGraphExpression('', noParams);
     expect(p.kind).toBe('empty');
+  });
+
+  it('log is base 10, ln is natural', () => {
+    expect(parseGraphExpression('y = log(x)').value!({})(1000)).toBeCloseTo(3);
+    expect(parseGraphExpression('y = ln(x)').value!({})(Math.E)).toBeCloseTo(1);
+  });
+  it('reads what people really type', () => {
+    expect(parseGraphExpression('z = x² + y²').value!({})(2, 3)).toBeCloseTo(13);
+    expect(parseGraphExpression('z = xy').value!({})(2, 3)).toBe(6);
+    expect(parseGraphExpression('z = x(y + 1)').value!({})(2, 3)).toBe(8);
+    expect(parseGraphExpression('z = 2x − 3y').value!({})(2, 3)).toBe(-5);
+    expect(parseGraphExpression('z = |x| + |y|').value!({})(-2, -3)).toBe(5);
+    expect(parseGraphExpression('f(x, y) = x - y').value!({})(5, 3)).toBe(2);
+    expect(parseGraphExpression('z = x > 0 ? 1 : -1').value!({})(4, 0)).toBe(1);
+    expect(parseGraphExpression('z = a*sin(x) + b').value!({ a: 2, b: 1 })(Math.PI / 2)).toBeCloseTo(3);
+    expect(parseGraphExpression('z = sin(x + t)').freeVars).toEqual(['t']);
+  });
+  it('knows surfaces from two parameters, fields and points', () => {
+    expect(parseGraphExpression('(cos(u)*sin(v), sin(u)*sin(v), cos(v))').kind).toBe('parametricSurface');
+    expect(parseGraphExpression('(-y, x, 0)').kind).toBe('vectorField');
+    expect(parseGraphExpression('(1, 2, 3)').kind).toBe('point');
+  });
+  it('never lets typed text run as code', () => {
+    for (const bad of ['z = constructor(x)', 'z = x.constructor', 'z = "a"', 'z = import(x)', 'z = [1,2][1]', 'z = f(x)=x', 'z = M(3,4)', 'z = this', 'z = window', 'z = alert(1,2)', 'z = a["b"]', 'z = x; y']) {
+      const p = parseGraphExpression(bad); if (p.kind === 'error') continue;
+      expect(p.kind).toMatch(/explicit/); expect(typeof p.value!({})(1, 1)).toBe('number');
+    }
   });
 });

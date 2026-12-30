@@ -1,0 +1,26 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ready, typeset } from './tex';
+
+const P: Record<string, string> = {
+  eye: 'M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', off: 'M4 4l16 16M9.5 5.8A10 10 0 0 1 12 5.5C18.400 5.500 22 12 22 12a17 17 0 0 1-3 3.700M6.200 7.500A16 16 0 0 0 2 12s3.600 6.500 10 6.500a10 10 0 0 0 4-.8',
+  x: 'M6 6l12 12M18 6L6 18', plus: 'M12 5v14M5 12h14', play: 'M7 4.500v15l12-7.500z', pause: 'M8 5v14M16 5v14', sliders: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5', copy: 'M9 9h10v10H9zM5 15V5h10', undo: 'M9 7L4 12l5 5M4 12h10a6 6 0 0 1 6 6',
+  look: 'M12 3a9 9 0 1 0 9 9M21 5v5h-5', probe: 'M4 20l7-7M14 4l6 6-5 1-2-2zM11 9l4 4', marble: 'M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM7 9c3 3 7 1 10 5', cut: 'M3 12h18M7 12V6a5 3 0 0 1 10 0v6', peak: 'M2 19l6-11 4 6 3-5 7 10z', camera: 'M4 8h4l1.500-2.500h5L16 8h4v11H4zM12 16.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7z',
+  share: 'M12 15V4M8 7.500L12 4l4 3.500M5 12v8h14v-8', gear: 'M12 15.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM12 2.500v3M12 18.500v3M2.500 12h3M18.500 12h3M5.300 5.300l2.100 2.100M16.600 16.600l2.100 2.100M18.700 5.300l-2.100 2.100M7.400 16.600l-2.100 2.100', back: 'M14 6l-6 6 6 6', next: 'M10 6l6 6-6 6', check: 'M5 12.500l4.500 4.500L19 7.500', star: 'M12 3l2.700 5.800 6.300.7-4.700 4.300 1.300 6.200L12 16.900 6.400 20l1.300-6.200L3 9.500l6.300-.7z', cube: 'M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9', menu: 'M4 7h16M4 12h16M4 17h16', lock: 'M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z', help: 'M9 9a3 3 0 1 1 4 2.800c-.8.400-1 1-1 2.200M12 17.500v.100',
+};
+export const Icon = ({ n, s = 20 }: { n: keyof typeof P | string; s?: number }) => <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={P[n]} /></svg>;
+export function Btn({ i, label, on, onClick, className = '', disabled }: { i: string; label: string; on?: boolean; onClick: () => void; className?: string; disabled?: boolean }) { return <button type="button" className={`ib ${on ? 'on' : ''} ${className}`} aria-label={label} title={label} aria-pressed={on} onClick={onClick} disabled={disabled}><Icon n={i} /></button>; }
+
+export function Formula({ raw, className = '' }: { raw: string; className?: string }) {
+  const [html, set] = useState<string | null>(() => typeset(raw)); useEffect(() => { let live = true; void ready().then(() => { if (live) set(typeset(raw)); }); return () => { live = false; }; }, [raw]);
+  return html ? <span className={`fx ${className}`} dangerouslySetInnerHTML={{ __html: html }} /> : <span className={`fx raw ${className}`}>{raw}</span>;
+}
+export function Range({ label, value, min, max, step, onChange, id }: { label: string; value: number; min: number; max: number; step: number; onChange: (v: number) => void; id?: string }) { return <input id={id} type="range" aria-label={label} min={min} max={max} step={step} value={value} style={{ '--p': `${Math.min(100, Math.max(0, (value - min) / (max - min || 1) * 100))}%` } as React.CSSProperties} onChange={(e) => onChange(Number(e.target.value))} />; }
+
+export function Dialog({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  const r = useRef<HTMLDivElement>(null), was = useRef<Element | null>(null);
+  useEffect(() => { was.current = document.activeElement; r.current?.querySelector<HTMLElement>('button,input,select')?.focus(); const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } if (e.key === 'Tab' && r.current) { const f = [...r.current.querySelectorAll<HTMLElement>('button,input,select,a[href]')].filter((x) => !x.hasAttribute('disabled')); if (!f.length) return; if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); } } }; addEventListener('keydown', k, true); return () => { removeEventListener('keydown', k, true); (was.current as HTMLElement)?.focus?.(); }; }, [onClose]);
+  return <div className="veil" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><div ref={r} className={`dialog ${wide ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}><header><h2>{title}</h2><Btn i="x" label="Close" onClick={onClose} /></header><div className="dbody">{children}</div></div></div>;
+}
+export const fmt = (v: number, d = 2) => (Math.abs(v) < 5e-7 ? '0' : Math.abs(v) >= 1e5 || Math.abs(v) < 1e-3 ? v.toExponential(1) : String(+v.toFixed(d))).replace('-', '−');
+export const save = (b: Blob, name: string) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
+export const usePhone = () => { const q = '(max-width: 820px)'; const [m, set] = useState(() => matchMedia(q).matches); useEffect(() => { const l = matchMedia(q), f = () => set(l.matches); l.addEventListener('change', f); return () => l.removeEventListener('change', f); }, []); return m; };

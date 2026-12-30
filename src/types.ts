@@ -1,60 +1,54 @@
+import type { Maker } from './math/compile';
+
 export type RelOp = '=' | '<' | '<=' | '>' | '>=';
+export type Axis = 'x' | 'y' | 'z';
+export type Plane = 'xy' | 'xz' | 'yz';
 
 export type GraphKind =
-  | 'parameter'
-  | 'explicit2d'
-  | 'implicit2d'
-  | 'inequality2d'
-  | 'explicit3d'
-  | 'implicit3d'
-  | 'inequality3d'
-  | 'parametric2d'
-  | 'parametric3d'
-  | 'empty'
-  | 'error';
-
-export type Plane = 'xy' | 'xz' | 'yz';
+  | 'empty' | 'error' | 'parameter'
+  | 'point' | 'parametric2d' | 'parametric3d' | 'parametricSurface' | 'vectorField'
+  | 'explicit2d' | 'implicit2d' | 'inequality2d'
+  | 'explicit3d' | 'implicit3d' | 'inequality3d';
 
 export interface ParsedGraph {
   kind: GraphKind;
   plane?: Plane;
-  spatialVars: string[]; // subset of x,y,z actually present
-  freeVars: string[]; // parameter symbols referenced (non x/y/z)
+  spatialVars: string[];
+  freeVars: string[];
   op?: RelOp;
-  // evaluators, all take a scope object with x,y,z,t and parameter values
-  evalDiff?: (scope: Record<string, number>) => number; // lhs - rhs, for implicit/inequality
-  evalExplicit?: (scope: Record<string, number>) => number; // for explicit forms, dependent var value
-  explicitVar?: 'x' | 'y' | 'z'; // which var is isolated for explicit forms
-  paramName?: string; // for 'parameter' kind
+  explicitVar?: Axis;
+  /** the isolated side of an explicit form, as a function of the other two axes */
+  value?: Maker;
+  /** left minus right, for implicit forms and inequalities */
+  diff?: Maker;
+  /** components of a tuple */
+  parts?: Maker[];
+  paramName?: string;
   paramValue?: number;
-  evalParamX?: (scope: Record<string, number>) => number;
-  evalParamY?: (scope: Record<string, number>) => number;
-  evalParamZ?: (scope: Record<string, number>) => number;
   error?: string;
 }
 
-export type LineStyle = 'solid' | 'dashed' | 'dotted';
+export type MaterialName = 'glaze' | 'glass' | 'marble' | 'bronze' | 'chrome' | 'gold' | 'pearl' | 'height' | 'slope' | 'curvature';
 
 export interface GraphStyle {
   color: string;
+  material: MaterialName;
   opacity: number;
-  style: LineStyle;
-  quality: 'low' | 'medium' | 'high';
-  showBoundary: boolean;
-  /** When true, a 2D curve/region (explicit2d, implicit2d, inequality2d) is swept
-   * along the missing spatial axis into a full 3D surface/solid — e.g. x + y = 9
-   * becomes a plane instead of a line confined to one plane. */
+  /** draw the grid / contour lines on the surface */
+  lines: boolean;
+  /** sweep a 2D graph along its missing axis */
   extrude: boolean;
 }
+
+export interface Domain { u?: [number, number]; v?: [number, number]; t?: [number, number]; /** show only what lies inside a ball of this radius */ r?: number }
 
 export interface ExpressionEntry {
   id: string;
   raw: string;
   visible: boolean;
-  label?: string;
   style: GraphStyle;
-  collapsed: boolean;
-  parsed?: ParsedGraph;
+  domain?: Domain;
+  parsed: ParsedGraph;
 }
 
 export interface VariableDef {
@@ -64,25 +58,6 @@ export interface VariableDef {
   max: number;
   step: number;
   animating: boolean;
-  animSpeed: number;
-  animMode: 'loop' | 'pingpong';
+  speed: number;
   direction: 1 | -1;
-}
-
-export type ThemeMode = 'dark' | 'light';
-
-export interface CameraState3D {
-  azimuth: number;
-  elevation: number;
-  distance: number;
-  target: [number, number, number];
-}
-
-export interface ViewSettings {
-  showGrid: boolean;
-  showAxes: boolean;
-  showLabels: boolean;
-  /** Master, uniform half-extent applied to every axis (x, y and z all run
-   * from -axisLimit to +axisLimit). Controlled by a single slider/input. */
-  axisLimit: number;
 }
