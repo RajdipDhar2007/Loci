@@ -2,7 +2,7 @@ import { parse } from 'mathjs';
 import { normalizeExpression } from '../math/engine';
 
 let katex: typeof import('katex').default | null = null; let loading: Promise<void> | null = null;
-export const ready = () => (loading ??= Promise.all([import('katex'), import('katex/dist/katex.min.css')]).then(([m]) => { katex = m.default; }));
+export const ready = () => (loading ??= Promise.all([import('katex'), import('katex/dist/katex.min.css')]).then(([m]) => { katex = m.default; }).catch(() => { loading = null; }));
 const side = (s: string) => parse(s).toTex({ parenthesis: 'auto', implicit: 'hide' }).replace(/\\cdot\s*/g, '\\,').replace(/\\mathrm\{(\w)\}/g, '$1').replace(/~/g, '\\,').replace(/\\left\|/g, '|').replace(/\\right\|/g, '|');
 /** Set a typed formula like a printed one. Falls back to the plain text while it is unfinished. */
 export function typeset(raw: string): string | null {
