@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="docs/media/header.svg" alt="Loci — A RAJDIP DHAR Project" width="100%"/>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/hero-still.webp"><img src="docs/art/hero.webp" width="100%" alt="Loci: glass letters float over a glowing gridded surface, z = sin x cos y, that ripples like water between a sphere of voxels and a golden helix"></picture>
 
-<a href="https://github.com/RajdipDhar2007/Loci">
-  <img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&weight=600&size=22&pause=1000&color=5EEAD4&center=true&vCenter=true&width=720&lines=z+%3D+sin(x)*cos(y);x%5E2+%2B+y%5E2+%2B+z%5E2+%3C%3D+16;(cos(t)%2C+sin(t)%2C+t);y+%3D+a*x%5E2+%E2%86%92+auto+slider!;2D+%2B+3D.+One+scene.+Zero+mode+switching." alt="Typing animation of Loci expressions"/>
-</a>
+### Every equation has a shape. Go find it.
+
+`z = sin(x)*cos(y)` &nbsp; `x^2 + y^2 + z^2 <= 16` &nbsp; `(cos(t), sin(t), t)`<br>2D and 3D. One scene. Zero mode switching.
 
 <br/>
 
@@ -21,19 +21,17 @@
 
 </div>
 
-<br/>
-
-## ✨ What is Loci?
+<a name="-what-is-loci"></a>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/title-what-still.webp"><img src="docs/art/title-what.webp" width="100%" alt="What is Loci?: What is Loci"></picture>
 
 A browser-based graphing calculator that renders **everything** — 2D functions, implicit curves, inequalities, parametric curves, and full 3D surfaces — in **one live, interactive 3D scene**.
 
 There is no 2D/3D mode switch. A 2D equation is simply auto-embedded on whichever principal plane (**XY / XZ / YZ**) it belongs to, right next to your 3D graphs. Type, and it draws. No Enter key. No setup.
 
-<br/>
+<a name="-see-it-in-action"></a>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/title-see-still.webp"><img src="docs/art/title-see.webp" width="100%" alt="In action: See it in action"></picture>
 
-<img src="docs/media/divider.svg" width="100%" alt=""/>
-
-## 📸 See it in action
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/show-still.webp"><img src="docs/art/show.webp" width="100%" alt="A monitor standing on the living surface plays real Loci screens: surfaces, implicit shapes and filled inequality volumes"></picture>
 
 <div align="center">
 
@@ -64,9 +62,8 @@ npm test          # vitest unit tests (parser + geometry)
 npm run lint      # oxlint
 ```
 
-<br/>
-
-## 🧠 What it understands
+<a name="-what-it-understands"></a>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/title-types-still.webp"><img src="docs/art/title-types.webp" width="100%" alt="What it plots: What it understands"></picture>
 
 Type any of these directly — the graph updates live as you type (debounced ~180ms), no Enter required:
 
@@ -88,9 +85,8 @@ Any 2D curve or region can also be **extended into 3D** with one click — its m
 
 All standard functions (`sin cos tan cot sec csc` + inverses/hyperbolics, `log ln log10 sqrt cbrt abs floor ceil round exp sign min max`), `pi`, `e`, implicit multiplication, and nested parentheses are supported. Invalid expressions never crash the app — they show an inline error tag.
 
-<br/>
-
-## 🎮 Interacting with the scene
+<a name="-interacting-with-the-scene"></a>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/title-scene-still.webp"><img src="docs/art/title-scene.webp" width="100%" alt="The scene: Interacting with the scene"></picture>
 
 | | |
 |---|---|
@@ -103,9 +99,8 @@ All standard functions (`sin cos tan cot sec csc` + inverses/hyperbolics, `log l
 
 **Shortcuts:** `N` add expression · `G` toggle grid · `R` reset camera
 
-<br/>
-
-## 🏗️ Architecture
+<a name="️-architecture"></a>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/title-inside-still.webp"><img src="docs/art/title-inside.webp" width="100%" alt="Under the hood: Architecture"></picture>
 
 ```
 src/math/       expression parsing, graph-type detection, marching squares
@@ -140,9 +135,8 @@ src/components/ toolbar, sidebar, expression rows, variable sliders, theme toggl
 
 </details>
 
-<br/>
-
-## 🤝 Contributing
+<a name="-contributing"></a>
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/title-join-still.webp"><img src="docs/art/title-join.webp" width="100%" alt="Contribute: Contributing"></picture>
 
 Issues, ideas, and pull requests are welcome.
 
@@ -170,10 +164,10 @@ Distributed under the MIT License — see [`LICENSE`](./LICENSE).
 
 </div>
 
-<img src="docs/media/footer.svg" alt="Made with love by RAJDIP DHAR" width="100%"/>
-
 <div align="center">
 
-<img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&weight=500&size=16&pause=1500&color=5EEAD4&center=true&vCenter=true&width=600&lines=Made+with+%E2%9D%A4%EF%B8%8F+%26+%E2%88%AB+by+RAJDIP+DHAR;Every+equation+has+a+shape.+Go+find+it.;%E2%88%BF+Loci+%E2%80%94+the+place+where+math+takes+shape." alt="Made with love and calculus by RAJDIP DHAR"/>
+<a href="https://github.com/RajdipDhar2007/Loci/stargazers"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/foot-still.webp"><img src="docs/art/foot.webp" width="100%" alt="Plot a star: glass letters and a gold star above the rippling surface"></picture></a>
+
+<sub>The films on this page are 3D scenes built and path traced in Blender for this README. The screens in them play the app's real screenshots. Models and textures from <a href="https://polyhaven.com">Poly Haven</a> (CC0).</sub>
 
 </div>
