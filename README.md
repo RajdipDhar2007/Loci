@@ -68,7 +68,7 @@ Cylinder coordinates (`r`, `θ`) and ball coordinates (`ρ`, `φ`) work too. `lo
 - **Crossings:** draws the line where two surfaces meet.
 - **Looks:** solid, glass, metal, pearl or wire, or colour by height, slope or curvature.
 - **Lists:** folders, notes, tables of points, undo and redo.
-- **Sharing:** a link that opens exactly your graph, a picture, a file, or an STL for a 3D printer.
+- **Sharing:** a short link that opens your graph from the same side, your phone's share menu, a picture, a file, or an STL for a 3D printer.
 
 <a name="lessons"></a>
 <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/title-learn-still.webp"><img src="docs/art/title-learn.webp" width="100%" alt="Lessons"></picture>
@@ -101,7 +101,7 @@ git clone https://github.com/RajdipDhar2007/Loci.git
 cd Loci
 npm install
 npm run dev       # start it on your computer
-npm test          # 95 tests of the maths, the shapes and the lessons
+npm test          # 100 tests of the maths, the shapes and the lessons
 npm run build     # type check and build into dist/
 ```
 

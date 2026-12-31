@@ -9,13 +9,13 @@ import type { Scene } from './data/lessons';
 
 export type Theme = 'light' | 'dark' | 'auto';
 export interface Settings { theme: Theme; quality: QualityName | 'auto'; spin: boolean; done: string[]; hi: boolean }
-interface Work { entries: Entry[]; win: Win; view: View; deg: boolean; title: string }
+interface Work { entries: Entry[]; win: Win; view: View; deg: boolean; title: string; /** where the camera should go, once */ look?: [number, number] | null }
 interface S extends Work {
   params: Params; defs: string[]; selected: string | null; trace: boolean; slice: { axis: Axis; c: number } | null; pins: boolean; cross: boolean; settings: Settings; kept: Work | null; past: string[]; future: string[];
   add: (raw?: string, o?: Partial<Entry>, after?: string) => string; edit: (id: string, raw: string) => void; remove: (id: string) => void; copy: (id: string) => void; toggle: (id: string) => void; patch: (id: string, p: Partial<Entry>) => void; style: (id: string, s: Partial<GraphStyle>) => void; domain: (id: string, d: Domain) => void; select: (id: string | null) => void; move: (id: string, to: number) => void;
   slide: (id: string, v: number) => void; sliders: (names: string[], after: string) => void; tick: (dt: number) => void;
   setWin: (w: Win) => void; setView: (v: Partial<View>) => void; setDeg: (d: boolean) => void; setTrace: (t: boolean) => void; setSlice: (s: { axis: Axis; c: number } | null) => void; setPins: (v: boolean) => void; setCross: (v: boolean) => void; set: (s: Partial<Settings>) => void;
-  show: (s: Scene) => void; keep: () => void; giveBack: () => void; open: (o: { raw: string; L: number; style?: Partial<GraphStyle>; domain?: Domain; title?: string }) => void; clear: () => void; undo: () => void; redo: () => void; dump: () => string; load: (json: string) => boolean; link: () => string; rename: (t: string) => void;
+  show: (s: Scene) => void; keep: () => void; giveBack: () => void; open: (o: { raw: string; L: number; style?: Partial<GraphStyle>; domain?: Domain; title?: string }) => void; clear: () => void; undo: () => void; redo: () => void; cut: boolean; dump: (look?: [number, number]) => string; load: (json: string) => boolean; link: (look?: [number, number]) => string; looked: () => void; rename: (t: string) => void;
 }
 const KEY = 'loci.workspace.v4', OLD = ['loci.workspace.v3', 'graphcalc.workspace.v2'], SET = 'loci.settings.v2';
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -41,14 +41,14 @@ const paramsOf = (l: Entry[], deg: boolean): Params => { const p: Params = deg ?
 /* ---------------------------------------------------------------- saving */
 const MAT: Record<string, MaterialName> = { glaze: 'solid', marble: 'solid', bronze: 'metal', chrome: 'metal', gold: 'metal' };
 const MATS = ['solid', 'glass', 'metal', 'pearl', 'height', 'slope', 'curvature', 'wire'];
-interface Saved { title?: string; deg?: boolean; win?: Win; expressions?: (Partial<Entry> & { style?: Partial<GraphStyle> })[]; variables?: { name: string; value?: number; min?: number; max?: number; speed?: number }[]; view?: Partial<View> & { L?: number; axisLimit?: number } }
+interface Saved { look?: unknown; title?: string; deg?: boolean; win?: Win; expressions?: (Partial<Entry> & { style?: Partial<GraphStyle> })[]; variables?: { name: string; value?: number; min?: number; max?: number; speed?: number }[]; view?: Partial<View> & { L?: number; axisLimit?: number } }
 /** Reads files from this version and from both older ones. */
 export function read(json: string): Work | null {
   try {
     const d = JSON.parse(json) as Saved; if (!Array.isArray(d.expressions)) return null; const n = (v: unknown, o: number, a = -Infinity, b = Infinity) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : o), span = (s: unknown, o: Span): Span => (Array.isArray(s) && Number.isFinite(s[0]) && Number.isFinite(s[1]) && s[0] < s[1] ? [s[0], s[1]] : o);
     const entries = d.expressions.slice(0, 200).map((x, i) => { const s: Partial<GraphStyle> = x.style ?? {}, b = styleAt(i), type: EntryType = ['note', 'folder', 'table'].includes(x.type as string) ? x.type! : 'expr', m = MAT[s.material as string] ?? s.material; return make(String(x.raw ?? '').slice(0, 4000), i, { type, visible: x.visible !== false, closed: !!x.closed, domain: x.domain && typeof x.domain === 'object' ? x.domain : undefined, ...(x.slider && { slider: { ...slider0(), min: n(x.slider.min, -5), max: n(x.slider.max, 5), step: n(x.slider.step, 0, 0), speed: n(x.slider.speed, 1, 0.05, 20), loop: x.slider.loop === 'repeat' ? 'repeat' : 'bounce' } }), ...(type === 'table' && { table: { rows: (Array.isArray(x.table?.rows) ? x.table!.rows : []).slice(0, 5000).map((r) => [0, 1, 2].map((k) => String(r?.[k] ?? '').slice(0, 40))), join: !!x.table?.join, fit: !!x.table?.fit } }), style: { color: /^#[0-9a-f]{6}$/i.test(s.color ?? '') ? s.color! : b.color, material: MATS.includes(m as string) ? m as MaterialName : 'solid', opacity: n(s.opacity, 1, 0.1, 1), lines: s.lines ?? true, extrude: !!s.extrude, size: n(s.size, 1, 0.3, 4) } }); });
     for (const v of d.variables ?? []) if (v && typeof v.name === 'string' && /^[A-Za-z]\w*$/.test(v.name) && !entries.some((e) => new RegExp(`^\\s*${v.name}\\s*=`).test(e.raw))) entries.push(make(`${v.name} = ${n(v.value, 1)}`, 0, { slider: { ...slider0(n(v.value, 1)), min: n(v.min, -5), max: n(v.max, 5), speed: n(v.speed, 1) } }));
-    const v = d.view ?? {}, L = n(v.L ?? v.axisLimit, 5, 1e-6, 1e8), w = cube(L); return { title: String(d.title ?? '').slice(0, 80), deg: !!d.deg, entries, win: d.win ? { x: span(d.win.x, w.x), y: span(d.win.y, w.y), z: span(d.win.z, w.z) } : w, view: { box: v.box ?? true, grid: v.grid ?? true, axes: d.win ? v.axes ?? true : true, numbers: v.numbers ?? true, persp: n(v.persp, 0.25, 0, 1) } };
+    const v = d.view ?? {}, L = n(v.L ?? v.axisLimit, 5, 1e-6, 1e8), w = cube(L); const c = d.look, look: [number, number] | null = Array.isArray(c) && Number.isFinite(c[0]) && Number.isFinite(c[1]) ? [c[0], c[1]] : null; return { look, title: String(d.title ?? '').slice(0, 80), deg: !!d.deg, entries, win: d.win ? { x: span(d.win.x, w.x), y: span(d.win.y, w.y), z: span(d.win.z, w.z) } : w, view: { box: v.box ?? true, grid: v.grid ?? true, axes: d.win ? v.axes ?? true : true, numbers: v.numbers ?? true, persp: n(v.persp, 0.25, 0, 1) } };
   } catch { return null; }
 }
 const pack = (w: Work) => ({ app: 'loci', version: 3, title: w.title, deg: w.deg, win: w.win, view: w.view, expressions: w.entries.map(({ raw, type, visible, style, domain, slider, table, closed }) => ({ raw, type, visible, style, domain, slider: slider && { min: slider.min, max: slider.max, step: slider.step, speed: slider.speed, loop: slider.loop }, table, closed })) });
@@ -57,7 +57,35 @@ const un64 = (s: string) => new TextDecoder().decode(Uint8Array.from(atob(s.repl
 const store = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* nothing to do in a private window */ } };
 const get0 = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const start = (): Work => ({ title: '', deg: false, win: cube(5), view: { ...VIEW }, entries: [make('z = a*sin(x)*cos(y)', 0), make('a = 1.5', 1, { slider: { ...slider0(), min: -4, max: 4 } }), make('', 1)] });
-function first(): Work { const m = location.hash.match(/#g=([\w-]+)/); if (m) { try { const w = read(un64(m[1])); if (w) return w; } catch { /* broken link: open normally */ } } for (const k of [KEY, ...OLD]) { const s = get0(k), w = s && read(s); if (w && w.entries.length) return w; } return start(); }
+/* A link leaves out everything that has its usual value, so it stays short enough for chat apps. */
+type Look = [number, number];
+type Small = [string, Record<string, unknown>?] | string;
+const TYPES: Record<string, EntryType> = { n: 'note', f: 'folder', t: 'table' }, LINK = /^#([gs])=(.*)$/;
+export const isLink = (h: string) => LINK.test(h);
+const near = (v: number, s: Span) => +v.toFixed(Math.max(0, Math.min(20, 6 - Math.floor(Math.log10(s[1] - s[0])))));
+function shrink(w: Work, look?: Look | null): string {
+  const e = w.entries.map((x, i): Small => {
+    const o: Record<string, unknown> = {}, s = x.style, b = styleAt(i), l = x.slider, q = x.parsed.kind === 'parameter' ? slider0(x.parsed.paramValue) : null;
+    if (x.type !== 'expr') o.k = x.type[0]; if (!x.visible) o.h = 1; if (x.closed) o.z = 1; if (x.domain && Object.keys(x.domain).length) o.d = x.domain; if (x.table) o.t = [x.table.rows, x.table.join ? 1 : 0, x.table.fit ? 1 : 0];
+    if (l && !(q && l.min === q.min && l.max === q.max && l.step === q.step && l.speed === q.speed && l.loop === q.loop)) o.s = [l.min, l.max, l.step, l.speed, l.loop === 'repeat' ? 1 : 0];
+    if (s.color !== b.color) o.c = s.color.slice(1); if (s.material !== b.material) o.m = s.material; if (s.opacity !== 1) o.o = s.opacity; if (!s.lines) o.l = 0; if (s.extrude) o.x = 1; if (s.size !== 1) o.w = s.size;
+    return Object.keys(o).length ? [x.raw, o] : x.raw;
+  }), a = [w.win.x, w.win.y, w.win.z], v = w.view;
+  while (e.length > 1 && e[e.length - 1] === '') e.pop();
+  return JSON.stringify({ e, ...(w.title && { t: w.title }), ...(w.deg && { d: 1 }), ...(a.some((s) => s[0] !== -5 || s[1] !== 5) && { w: a.flatMap((s) => [near(s[0], s), near(s[1], s)]) }), ...((Object.keys(VIEW) as (keyof View)[]).some((k) => v[k] !== VIEW[k]) && { v: [+v.box, +v.grid, +v.axes, +v.numbers, v.persp] }), ...(look && { c: look.map((n) => +n.toFixed(3)) }) });
+}
+function grow(json: string): Work | null {
+  const d = JSON.parse(json) as { e: Small[]; t?: string; d?: number; w?: number[]; v?: number[]; c?: Look }; if (!Array.isArray(d.e)) return null; const { w, v } = d;
+  const expressions = d.e.map((q) => {
+    const [raw, o] = (Array.isArray(q) ? q : [q, {}]) as [string, Record<string, never>], p = o ?? {}, t = p.t as unknown as [string[][], number, number] | undefined, s = p.s as unknown as number[] | undefined;
+    return { raw, type: TYPES[p.k] ?? 'expr', visible: !p.h, closed: !!p.z, domain: p.d, table: t && { rows: t[0], join: !!t[1], fit: !!t[2] }, slider: s && { min: s[0], max: s[1], step: s[2], speed: s[3], loop: s[4] ? 'repeat' : 'bounce' }, style: { ...(p.c ? { color: `#${String(p.c)}` } : {}), material: p.m, opacity: p.o, lines: p.l !== 0, extrude: !!p.x, size: p.w } };
+  });
+  return read(JSON.stringify({ title: d.t, deg: !!d.d, expressions, look: d.c, win: w ? { x: [w[0], w[1]], y: [w[2], w[3]], z: [w[4], w[5]] } : cube(5), view: v && { box: !!v[0], grid: !!v[1], axes: !!v[2], numbers: !!v[3], persp: v[4] } }));
+}
+/** The graph inside a link, or null if the link was cut or changed on the way. */
+export function unlink(hash: string): Work | null { const m = hash.match(LINK), code = m?.[2].match(/^[\w-]+/)?.[0]; if (!m || !code) return null; try { return (m[1] === 'g' ? read : grow)(un64(code)); } catch { return null; } }
+let cut = false;
+function first(): Work { if (isLink(location.hash)) { const w = unlink(location.hash); if (w) return w; cut = true; } for (const k of [KEY, ...OLD]) { const s = get0(k), w = s && read(s); if (w && w.entries.length) return w; } return start(); }
 const settings0 = (): Settings => { const d: Settings = { theme: 'auto', quality: 'auto', spin: false, done: [], hi: false }; try { return { ...d, ...JSON.parse(get0(SET) ?? '{}') }; } catch { return d; } };
 
 export const useStore = create<S>((set, get) => {
@@ -95,8 +123,8 @@ export const useStore = create<S>((set, get) => {
     clear: () => { note(); load({ entries: [make('', 0)], win: cube(5), view: { ...VIEW }, deg: get().deg, title: '' }, { slice: null, pins: false, cross: false, trace: false }); set({ selected: get().entries[0].id }); },
     undo: () => { const s = get(), w = s.past.length ? read(s.past[s.past.length - 1]) : null; if (w) { load(w, { past: s.past.slice(0, -1), future: [...s.future, JSON.stringify(pack(s))] }); lastKind = ''; } },
     redo: () => { const s = get(), w = s.future.length ? read(s.future[s.future.length - 1]) : null; if (w) { load(w, { future: s.future.slice(0, -1), past: [...s.past, JSON.stringify(pack(s))] }); lastKind = ''; } },
-    dump: () => JSON.stringify(pack(get()), null, 2), load: (j) => { const w = read(j); if (!w) return false; note(); load(w, { slice: null }); return true; },
-    link: () => `${location.origin}${location.pathname}#g=${b64(JSON.stringify(pack(get())))}`,
+    dump: (look) => JSON.stringify({ ...pack(get()), look }, null, 2), load: (j) => { const w = read(j); if (!w) return false; note(); load(w, { slice: null }); return true; },
+    link: (look) => `${location.origin}${location.pathname}#s=${b64(shrink(get(), look))}`, looked: () => set({ look: null }), cut,
   };
 });
 export const values = () => useStore.getState().params;

@@ -4,12 +4,13 @@ import type { Graph } from '../gl/graph';
 import { Dialog, Formula, save } from './bits';
 
 export function Share({ graph, onClose, say }: { graph: Graph | null; onClose: () => void; say: (t: string) => void }) {
-  const s = useStore(), file = useRef<HTMLInputElement>(null), name = (s.title.trim() || 'loci-graph').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'loci-graph';
+  const s = useStore(), file = useRef<HTMLInputElement>(null), name = (s.title.trim() || 'loci-graph').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'loci-graph', link = () => s.link(graph?.e.angles);
   return <Dialog title="Save and share" onClose={onClose}><label className="tname">Name <input value={s.title} maxLength={80} placeholder="Untitled graph" onChange={(e) => s.rename(e.target.value)} /></label><div className="menu">
-    <button type="button" onClick={async () => { const l = s.link(); try { await navigator.clipboard.writeText(l); say('Link copied'); } catch { history.replaceState(null, '', l); say('The link is in the address bar'); } onClose(); }}><b>Copy a link</b><span>Opens exactly this graph, for anyone</span></button>
+    <button type="button" onClick={async () => { const l = link(); try { await navigator.clipboard.writeText(l); say('Link copied'); } catch { history.replaceState(null, '', l); say('The link is in the address bar'); } onClose(); }}><b>Copy a link</b><span>Opens this graph for anyone, seen from the same side</span></button>
+    {'share' in navigator && <button type="button" onClick={() => { navigator.share({ title: s.title.trim() || 'Loci graph', url: link() }).then(onClose, (e: Error) => { if (e.name !== 'AbortError') say('Sharing did not work here. Copy the link instead.'); }); }}><b>Send to an app</b><span>Messages, mail and more</span></button>}
     <button type="button" disabled={!graph} onClick={async () => { const b = await graph?.e.snapshot(); if (b) save(b, `${name}.png`); onClose(); }}><b>Save a picture</b><span>PNG, exactly as you see it</span></button>
     <button type="button" disabled={!graph} onClick={() => { const b = graph?.stl(); if (b) save(b, `${name}.stl`); else say('There is nothing to export yet'); onClose(); }}><b>Export for 3D printing</b><span>STL, 80 mm wide</span></button>
-    <button type="button" onClick={() => { save(new Blob([s.dump()], { type: 'application/json' }), `${name}.json`); onClose(); }}><b>Save to a file</b><span>JSON, to open again later</span></button>
+    <button type="button" onClick={() => { save(new Blob([s.dump(graph?.e.angles)], { type: 'application/json' }), `${name}.json`); onClose(); }}><b>Save to a file</b><span>JSON, to open again later</span></button>
     <button type="button" onClick={() => file.current?.click()}><b>Open a file</b><span>Also reads files from older versions</span></button>
     <button type="button" onClick={() => { s.clear(); onClose(); }}><b>New graph</b><span>Undo brings this one back</span></button>
     <input ref={file} type="file" accept="application/json,.json" hidden onChange={async (e) => { const f = e.target.files?.[0]; if (f) { say(s.load(await f.text()) ? 'Graph opened' : 'That file is not a Loci graph'); onClose(); } }} /></div></Dialog>;

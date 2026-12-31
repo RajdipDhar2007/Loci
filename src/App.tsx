@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Graph, Probe, Section } from './gl/graph';
 import { canRender } from './gl/can';
-import { useStore } from './store';
+import { isLink, useStore } from './store';
 import { Btn, Icon, fmt, usePhone } from './ui/bits';
 import { List } from './ui/List';
 import { GraphBar } from './ui/Tools';
@@ -19,7 +19,9 @@ const route = () => { const m = location.hash.match(/^#(example|gallery|lesson|l
 export default function App() {
   const box = useRef<HTMLDivElement>(null), panel = useRef<HTMLElement>(null), [graph, setGraph] = useState<Graph | null>(null), [fail, setFail] = useState(''), [ready, setReady] = useState(false), [gen, setGen] = useState(0), [dlg, setDlg] = useState<Dlg>(null), [probe, setProbe] = useState<Probe | null>(null), [sections, setSections] = useState<Section[]>([]), [pins, setPins] = useState<Critical[]>([]), [busy, setBusy] = useState(false), [card, setCard] = useState<Exhibit | null>(null), [lesson, setLesson] = useState<string | null>(null), [toast, setToast] = useState(''), [open, setOpen] = useState(true), [keys, setKeys] = useState(false);
   const phone = usePhone(), slice = useStore((s) => s.slice), pinsOn = useStore((s) => s.pins), cross = useStore((s) => s.cross), trace = useStore((s) => s.trace), spin = useStore((s) => s.settings.spin), theme = useStore((s) => s.settings.theme), title = useStore((s) => s.title), s = useStore.getState, [sys, setSys] = useState(dark.matches), night = theme === 'dark' || (theme === 'auto' && sys), t = useRef(0);
-  const say = useCallback((m: string) => { setToast(m); clearTimeout(t.current); t.current = window.setTimeout(() => setToast(''), 2600); }, []);
+  const say = useCallback((m: string, ms = 2600) => { setToast(m); clearTimeout(t.current); t.current = window.setTimeout(() => setToast(''), ms); }, []), look = useStore((q) => q.look);
+  useEffect(() => { if (graph && look) { graph.look(look[0], look[1]); s().looked(); } }, [graph, look, s]);
+  useEffect(() => { if (s().cut) { history.replaceState(null, '', location.pathname + location.search); say('This link is incomplete, so the shared graph cannot open. Ask for the link again.', 15000); } }, [s, say]);
   useEffect(() => { const f = () => setSys(dark.matches); dark.addEventListener('change', f); return () => dark.removeEventListener('change', f); }, []);
 
   useEffect(() => {
@@ -34,10 +36,10 @@ export default function App() {
   useEffect(() => { if (!graph) return; const f = () => { const r = panel.current?.getBoundingClientRect(), l = document.querySelector('.lesson')?.getBoundingClientRect(), q = l ?? r; graph.e.setInset(phone ? { b: q ? innerHeight - q.top : 0, t: 52 } : { l: open || lesson ? q?.right ?? 0 : 0, t: 52, b: 62 }); }; f(); const o = new ResizeObserver(f); if (panel.current) o.observe(panel.current); const q = document.querySelector('.lesson'); if (q) o.observe(q); addEventListener('resize', f); const k = setTimeout(f, 320); return () => { o.disconnect(); removeEventListener('resize', f); clearTimeout(k); }; }, [graph, phone, open, lesson, keys]);
 
   const example = useCallback((e: Exhibit) => { s().open({ raw: e.raw, L: e.L, domain: e.domain, style: { color: e.color, material: e.material, lines: !!e.lines }, title: e.name }); setCard(e); setDlg(null); setLesson(null); graph?.look(0.42, 1.12); }, [graph, s]);
-  useEffect(() => { const f = () => { if (location.hash.startsWith('#g=')) { location.reload(); return; } const r = route(); if (r?.ex) example(r.ex); if (r?.le) setLesson(r.le); }; if (route()) f(); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, [example]);
-  useEffect(() => { const h = lesson ? `#lesson/${lesson}` : ''; if (location.hash.startsWith('#g=') ? !!lesson : location.hash !== h) history.replaceState(null, '', h || location.pathname + location.search); }, [lesson, card]);
+  useEffect(() => { const f = () => { if (isLink(location.hash)) { location.reload(); return; } const r = route(); if (r?.ex) example(r.ex); if (r?.le) setLesson(r.le); }; if (route()) f(); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, [example]);
+  useEffect(() => { const h = lesson ? `#lesson/${lesson}` : ''; if (isLink(location.hash) ? !!lesson : location.hash !== h) history.replaceState(null, '', h || location.pathname + location.search); }, [lesson, card]);
   /* a shared graph becomes yours as soon as you change it */
-  useEffect(() => useStore.subscribe((q, p) => { if (q.past.length > p.past.length && location.hash.startsWith('#g=')) history.replaceState(null, '', location.pathname + location.search); }), []);
+  useEffect(() => useStore.subscribe((q, p) => { if (q.past.length > p.past.length && isLink(location.hash)) history.replaceState(null, '', location.pathname + location.search); }), []);
   const leave = () => { setLesson(null); s().giveBack(); };
 
   useEffect(() => {
