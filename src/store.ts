@@ -11,10 +11,10 @@ export type Theme = 'light' | 'dark' | 'auto';
 export interface Settings { theme: Theme; quality: QualityName | 'auto'; spin: boolean; done: string[]; hi: boolean }
 interface Work { entries: Entry[]; win: Win; view: View; deg: boolean; title: string; /** where the camera should go, once */ look?: [number, number] | null }
 interface S extends Work {
-  params: Params; defs: string[]; selected: string | null; trace: boolean; slice: { axis: Axis; c: number } | null; pins: boolean; cross: boolean; settings: Settings; kept: Work | null; past: string[]; future: string[];
+  params: Params; defs: string[]; selected: string | null; trace: boolean; marble: boolean; slice: { axis: Axis; c: number } | null; pins: boolean; cross: boolean; settings: Settings; kept: Work | null; past: string[]; future: string[];
   add: (raw?: string, o?: Partial<Entry>, after?: string) => string; edit: (id: string, raw: string) => void; remove: (id: string) => void; copy: (id: string) => void; toggle: (id: string) => void; patch: (id: string, p: Partial<Entry>) => void; style: (id: string, s: Partial<GraphStyle>) => void; domain: (id: string, d: Domain) => void; select: (id: string | null) => void; move: (id: string, to: number) => void;
   slide: (id: string, v: number) => void; sliders: (names: string[], after: string) => void; tick: (dt: number) => void;
-  setWin: (w: Win) => void; setView: (v: Partial<View>) => void; setDeg: (d: boolean) => void; setTrace: (t: boolean) => void; setSlice: (s: { axis: Axis; c: number } | null) => void; setPins: (v: boolean) => void; setCross: (v: boolean) => void; set: (s: Partial<Settings>) => void;
+  setWin: (w: Win) => void; setView: (v: Partial<View>) => void; setDeg: (d: boolean) => void; setTrace: (t: boolean) => void; setMarble: (m: boolean) => void; setSlice: (s: { axis: Axis; c: number } | null) => void; setPins: (v: boolean) => void; setCross: (v: boolean) => void; set: (s: Partial<Settings>) => void;
   show: (s: Scene) => void; keep: () => void; giveBack: () => void; open: (o: { raw: string; L: number; style?: Partial<GraphStyle>; domain?: Domain; title?: string }) => void; clear: () => void; undo: () => void; redo: () => void; cut: boolean; dump: (look?: [number, number]) => string; load: (json: string) => boolean; link: (look?: [number, number]) => string; looked: () => void; rename: (t: string) => void;
 }
 const KEY = 'loci.workspace.v4', OLD = ['loci.workspace.v3', 'graphcalc.workspace.v2'], SET = 'loci.settings.v2';
@@ -39,8 +39,8 @@ function settle(entries: Entry[], deg: boolean, force = false): Pick<S, 'entries
 const paramsOf = (l: Entry[], deg: boolean): Params => { const p: Params = deg ? { [DEG]: 1 } : {}; for (const e of l) if (e.parsed.kind === 'parameter') p[e.parsed.name!] = e.parsed.paramValue!; return p; };
 
 /* ---------------------------------------------------------------- saving */
-const MAT: Record<string, MaterialName> = { glaze: 'solid', marble: 'solid', bronze: 'metal', chrome: 'metal', gold: 'metal' };
-const MATS = ['solid', 'glass', 'metal', 'pearl', 'height', 'slope', 'curvature', 'wire'];
+const MAT: Record<string, MaterialName> = { glaze: 'solid', bronze: 'metal', chrome: 'metal', gold: 'metal' };
+const MATS = ['solid', 'glass', 'marble', 'metal', 'pearl', 'height', 'slope', 'curvature', 'wire'];
 interface Saved { look?: unknown; title?: string; deg?: boolean; win?: Win; expressions?: (Partial<Entry> & { style?: Partial<GraphStyle> })[]; variables?: { name: string; value?: number; min?: number; max?: number; speed?: number }[]; view?: Partial<View> & { L?: number; axisLimit?: number } }
 /** Reads files from this version and from both older ones. */
 export function read(json: string): Work | null {
@@ -98,7 +98,7 @@ export const useStore = create<S>((set, get) => {
   const map = (id: string, f: (e: Entry) => Entry) => get().entries.map((e) => (e.id === id ? f(e) : e));
   const w0 = first();
   return {
-    ...w0, ...settle(w0.entries, w0.deg, true), selected: null, trace: false, slice: null, pins: false, cross: false, settings: settings0(), kept: null, past: [], future: [],
+    ...w0, ...settle(w0.entries, w0.deg, true), selected: null, trace: false, marble: false, slice: null, pins: false, cross: false, settings: settings0(), kept: null, past: [], future: [],
     add: (raw = '', o, after) => { note(); const l = get().entries, e = make(raw, nextColor(l), o), i = after ? l.findIndex((x) => x.id === after) + 1 : l.length; put([...l.slice(0, i), e, ...l.slice(i)], { selected: e.id }); return e.id; },
     edit: (id, raw) => { note(`edit${id}`); put(map(id, (e) => ({ ...e, raw, parsed: blank }))); },
     remove: (id) => { note(); const l = get().entries, i = l.findIndex((e) => e.id === id), rest = l.filter((e) => e.id !== id); put(rest.length ? rest : [make('', 0)], { selected: rest[Math.max(0, i - 1)]?.id ?? null }); },
@@ -113,14 +113,14 @@ export const useStore = create<S>((set, get) => {
     sliders: (names, after) => { note(); const l = get().entries, i = l.findIndex((e) => e.id === after) + 1; put([...l.slice(0, i), ...names.map((n) => make(`${n} = 1`, 0)), ...l.slice(i)]); },
     tick: (dt) => { const l = get().entries; if (!l.some((e) => e.slider?.playing && e.parsed.kind === 'parameter')) return; const entries = l.map((e) => { const s = e.slider; if (!s?.playing || e.parsed.kind !== 'parameter') return e; let d = s.dir, y = e.parsed.paramValue! + d * s.speed * (s.max - s.min) / 8 * dt; if (s.loop === 'repeat') { d = 1; if (y > s.max) y = s.min; } else if (y >= s.max) { y = s.max; d = -1; } else if (y <= s.min) { y = s.min; d = 1; } return { ...e, slider: { ...s, dir: d }, parsed: { ...e.parsed, paramValue: y }, raw: `${e.parsed.name} = ${+y.toPrecision(4)}` }; }); set({ entries, params: paramsOf(entries, get().deg) }); },
     setWin: (win) => { note('win'); set({ win }); save(); }, setView: (v) => { set((s) => ({ view: { ...s.view, ...v } })); save(); }, setDeg: (deg) => { note(); set({ deg, params: paramsOf(get().entries, deg) }); save(); },
-    setTrace: (trace) => set({ trace }), setSlice: (slice) => set({ slice }), setPins: (pins) => set({ pins }), setCross: (cross) => set({ cross }), rename: (title) => { set({ title }); save(); },
+    setTrace: (trace) => set({ trace, ...(trace && { marble: false }) }), setMarble: (marble) => set({ marble, ...(marble && { trace: false }) }), setSlice: (slice) => set({ slice }), setPins: (pins) => set({ pins }), setCross: (cross) => set({ cross }), rename: (title) => { set({ title }); save(); },
     set: (s) => { set((o) => ({ settings: { ...o.settings, ...s } })); store(SET, JSON.stringify(get().settings)); },
     /* lessons borrow the graph; your own work waits and comes back untouched */
     keep: () => { const s = get(); if (!s.kept) set({ kept: { entries: s.entries, win: s.win, view: s.view, deg: s.deg, title: s.title } }); },
-    giveBack: () => { const k = get().kept; if (k) load(k, { kept: null }); set({ slice: null, pins: false, trace: false, cross: false }); },
-    show: (sc) => { get().keep(); const e = sc.ex.map((x, i) => make(x.raw, i, { domain: x.domain, style: { ...styleAt(i), ...(x.color && { color: x.color }), ...(x.material && { material: x.material }), ...(x.lines !== undefined && { lines: x.lines }), extrude: !!x.extrude } })), v = Object.entries(sc.vars ?? {}).map(([n, [value, min, max]]) => make(`${n} = ${value}`, 0, { slider: { ...slider0(value), min, max } })); load({ entries: [...e, ...v], win: cube(sc.L), view: { ...VIEW }, deg: false, title: '' }, { slice: sc.slice ? { axis: sc.slice[0], c: sc.slice[1] } : null, pins: !!sc.pins, trace: !!sc.trace, cross: false, selected: null }); },
+    giveBack: () => { const k = get().kept; if (k) load(k, { kept: null }); set({ slice: null, pins: false, trace: false, marble: false, cross: false }); },
+    show: (sc) => { get().keep(); const e = sc.ex.map((x, i) => make(x.raw, i, { domain: x.domain, style: { ...styleAt(i), ...(x.color && { color: x.color }), ...(x.material && { material: x.material }), ...(x.lines !== undefined && { lines: x.lines }), extrude: !!x.extrude } })), v = Object.entries(sc.vars ?? {}).map(([n, [value, min, max]]) => make(`${n} = ${value}`, 0, { slider: { ...slider0(value), min, max } })); load({ entries: [...e, ...v], win: cube(sc.L), view: { ...VIEW }, deg: false, title: '' }, { slice: sc.slice ? { axis: sc.slice[0], c: sc.slice[1] } : null, pins: !!sc.pins, trace: !!sc.trace, marble: false, cross: false, selected: null }); },
     open: (o) => { get().giveBack(); note(); load({ entries: [make(o.raw, 0, { domain: o.domain, style: { ...styleAt(0), ...o.style } })], win: cube(o.L), view: { ...get().view }, deg: false, title: o.title ?? '' }, { slice: null, pins: false, cross: false, selected: null }); },
-    clear: () => { note(); load({ entries: [make('', 0)], win: cube(5), view: { ...VIEW }, deg: get().deg, title: '' }, { slice: null, pins: false, cross: false, trace: false }); set({ selected: get().entries[0].id }); },
+    clear: () => { note(); load({ entries: [make('', 0)], win: cube(5), view: { ...VIEW }, deg: get().deg, title: '' }, { slice: null, pins: false, cross: false, trace: false, marble: false }); set({ selected: get().entries[0].id }); },
     undo: () => { const s = get(), w = s.past.length ? read(s.past[s.past.length - 1]) : null; if (w) { load(w, { past: s.past.slice(0, -1), future: [...s.future, JSON.stringify(pack(s))] }); lastKind = ''; } },
     redo: () => { const s = get(), w = s.future.length ? read(s.future[s.future.length - 1]) : null; if (w) { load(w, { future: s.future.slice(0, -1), past: [...s.past, JSON.stringify(pack(s))] }); lastKind = ''; } },
     dump: (look) => JSON.stringify({ ...pack(get()), look }, null, 2), load: (j) => { const w = read(j); if (!w) return false; note(); load(w, { slice: null }); return true; },

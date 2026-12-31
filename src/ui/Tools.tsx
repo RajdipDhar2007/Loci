@@ -23,8 +23,15 @@ export function GraphBar({ graph, sections }: { graph: Graph; sections: Section[
       <button type="button" className={s.trace ? 'on' : ''} aria-pressed={s.trace} onClick={() => s.setTrace(!s.trace)}><Icon n="probe" /><span>Slope</span></button>
       <button type="button" className={s.slice ? 'on' : ''} aria-pressed={!!s.slice} onClick={() => s.setSlice(s.slice ? null : { axis: 'y', c: (w.y[0] + w.y[1]) / 2 })}><Icon n="cut" /><span>Slice</span></button>
       <button type="button" className={s.pins ? 'on' : ''} aria-pressed={s.pins} onClick={() => s.setPins(!s.pins)}><Icon n="peak" /><span>Peaks</span></button>
-      <button type="button" className={s.cross ? 'on' : ''} aria-pressed={s.cross} onClick={() => s.setCross(!s.cross)}><Icon n="cross" /><span>Crossings</span></button></div>
+      <button type="button" className={s.cross ? 'on' : ''} aria-pressed={s.cross} onClick={() => s.setCross(!s.cross)}><Icon n="cross" /><span>Crossings</span></button>
+      <button type="button" className={s.marble ? 'on' : ''} aria-pressed={s.marble} onClick={() => s.setMarble(!s.marble)}><Icon n="marble" /><span>Marbles</span></button></div>
+    {s.marble && <MarblePanel graph={graph} up={!!s.slice} />}
     {s.slice && <CutPanel sections={sections} />}</>;
+}
+
+function MarblePanel({ graph, up }: { graph: Graph; up: boolean }) {
+  const [n, setN] = useState(graph.marbles.list.length), [none, setNone] = useState(false); useEffect(() => { graph.marbles.onCount = (k) => { setN(k); if (k) setNone(false); }; return () => { graph.marbles.onCount = undefined; }; }, [graph]);
+  return <div className={`roll ${up ? 'up' : ''}`}><p role="status">{none ? 'Marbles need a surface. Try z = x² − y².' : n ? `${n} ${n === 1 ? 'marble' : 'marbles'} on the graph` : 'Tap the surface to drop a marble'}</p><button type="button" onClick={() => setNone(!graph.pour())}>Pour 12</button><button type="button" disabled={!n} onClick={() => graph.clearMarbles()}>Clear</button></div>;
 }
 
 export function CutPanel({ sections }: { sections: Section[] }) {

@@ -1,3 +1,5 @@
+import { Vector3 } from 'three';
+import { fieldGround, Marbles, meshGround, R, step, STEP, type Ball, type Ground } from '../gl/marbles';
 import { describe, expect, it } from 'vitest';
 import { build, buildTable, fitPlane, mapOf, toBox, toMath } from '../math/build';
 import { environment, parseGraphExpression } from '../math/engine';
@@ -26,4 +28,14 @@ describe('geometry', () => {
   });
   it('fits a plane and reads a table', () => { const f = fitPlane([[0, 0, 1], [1, 0, 3], [0, 1, 0], [1, 1, 2]])!; expect(f.a).toBeCloseTo(2); expect(f.b).toBeCloseTo(-1); expect(f.c).toBeCloseTo(1); expect(f.r2).toBeCloseTo(1); expect(buildTable({ rows: [['1', '2', '3'], ['', '', ''], ['x', '1', '1']], join: true, fit: true }, st, cube(5))!.lines!.length).toBe(1); });
   it('uses sliders and functions in a build', () => { const env = environment(['f(x) = k*x', 'k = 2']), b = build({ id: 'a', parsed: parseGraphExpression('z = f(x)', env), style: st }, { k: 0.5 }, cube(5), 0.3)!; expect(b.mesh!.pos[2] / b.mesh!.pos[0]).toBeCloseTo(0.5); });
+});
+
+describe('marbles', () => {
+  const run = (g: Ground[], p: [number, number, number], t: number) => { const b: Ball = { p: new Vector3(...p), v: new Vector3(), side: [], age: 0, still: 0 }; for (let k = 0; k < t; k += STEP) step(b, g, STEP); return b; };
+  const bowl = (x: number, y: number) => x * x + y * y - 0.8, field = fieldGround((x, y, z) => z - bowl(x, y), false, bowl);
+  it('come to rest at the bottom of a bowl', () => { const b = run([field], [0.6, 0.2, 0], 40); expect(Math.hypot(b.p.x, b.p.y)).toBeLessThan(0.05); expect(b.p.z).toBeCloseTo(-0.8 + R, 2); });
+  it('roll straight down a slope, without sinking in', () => { const f = (x: number) => -0.5 * x, b = run([fieldGround((x, _y, z) => z - f(x), false)], [-0.8, 0.3, f(-0.8) + 0.1], 1); expect(b.p.x).toBeGreaterThan(-0.7); expect(b.p.y).toBeCloseTo(0.3, 6); expect((b.p.z - f(b.p.x)) / Math.hypot(1, 0.5)).toBeGreaterThan(R * 0.95); });
+  it('go around a solid, never into it', () => { const b: Ball = { p: new Vector3(0.05, 0, 0.8), v: new Vector3(), side: [], age: 0, still: 0 }, g = [fieldGround((x, y, z) => x * x + y * y + z * z - 0.25, true)]; for (let k = 0; k < 700; k++) { step(b, g, STEP); expect(b.p.length()).toBeGreaterThan(0.5 + R * 0.9); } expect(b.p.z).toBeLessThan(0); });
+  it('keep their place when you zoom', () => { const m = { list: [{ p: new Vector3(0.4, -0.2, 0.1), v: new Vector3(1, 0, 0), side: [], age: 0, still: 0, mesh: { position: new Vector3() } }], path: [], dots: { instanceMatrix: {} }, win: null, remove() { m.list = []; } } as unknown as Marbles, w = (l: number) => ({ x: [-l, l], y: [-l, l], z: [-l, l] }) as Win; Marbles.prototype.setWin.call(m, w(5)); Marbles.prototype.setWin.call(m, w(10)); expect(m.list[0].p.toArray()).toEqual([0.2, -0.1, 0.05]); expect(m.list[0].v.x).toBeCloseTo(0.5); Marbles.prototype.setWin.call(m, w(1)); expect(m.list.length).toBe(0); });
+  it('feel (u, v) shapes and cut surfaces through their triangles', () => { const N = 40, pos = new Float32Array(3 * (N + 1) ** 2), idx: number[] = []; for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) { const x = i / N * 1.8 - 0.9, y = j / N * 1.8 - 0.9, k = i * (N + 1) + j; pos.set([x, y, bowl(x, y)], k * 3); if (i < N && j < N) idx.push(k, k + N + 1, k + 1, k + 1, k + N + 1, k + N + 2); } const b = run([meshGround({ pos, nor: pos, idx: new Uint32Array(idx) })], [0.5, 0.3, 0], 40); expect(Math.hypot(b.p.x, b.p.y)).toBeLessThan(0.09); expect(b.p.z).toBeGreaterThan(-0.8); });
 });

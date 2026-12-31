@@ -9,6 +9,7 @@ export function surfaceMaterial(s: GraphStyle, o: { glass: boolean; clip: THREE.
   switch (kind) {
     case 'solid': m.clearcoat = 0.35; m.clearcoatRoughness = 0.22; break;
     case 'glass': if (o.glass) { m.transmission = 1; m.thickness = 0.12; m.ior = 1.25; m.roughness = 0.04; m.attenuationColor = c.clone(); m.attenuationDistance = 0.12; m.color.lerp(new THREE.Color('#fff'), 0.4); m.specularIntensity = 1; } else { m.transparent = true; m.opacity = 0.42; m.roughness = 0.05; m.depthWrite = false; } break;
+    case 'marble': mode = 5; m.roughness = 0.22; m.clearcoat = 0.5; m.clearcoatRoughness = 0.12; break;
     case 'metal': m.metalness = 1; m.roughness = 0.24; m.color.lerp(new THREE.Color('#fff'), 0.22); break;
     case 'pearl': m.roughness = 0.24; m.color.lerp(new THREE.Color('#fff'), 0.62); m.iridescence = 1; m.iridescenceIOR = 1.7; m.iridescenceThicknessRange = [260, 620]; m.clearcoat = 1; m.clearcoatRoughness = 0.08; break;
     case 'height': mode = 1; m.clearcoat = 0.4; m.clearcoatRoughness = 0.2; break;
@@ -24,6 +25,9 @@ export function surfaceMaterial(s: GraphStyle, o: { glass: boolean; clip: THREE.
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vM;varying vec3 vMN;${o.hasValue ? 'attribute float aVal;varying float vVal;' : ''}`).replace('#include <begin_vertex>', `#include <begin_vertex>\nvM=position;vMN=normal;${o.hasValue ? 'vVal=aVal;' : ''}`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vM;varying vec3 vMN;${o.hasValue ? 'varying float vVal;' : ''}uniform vec3 uMul,uOff,uH,uInk;uniform vec2 uZ;uniform float uLine;
+      ${mode === 5 ? `float hs(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+      float ns(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(hs(i),hs(i+vec3(1,0,0)),f.x),mix(hs(i+vec3(0,1,0)),hs(i+vec3(1,1,0)),f.x),f.y),mix(mix(hs(i+vec3(0,0,1)),hs(i+vec3(1,0,1)),f.x),mix(hs(i+vec3(0,1,1)),hs(i+vec3(1,1,1)),f.x),f.y),f.z);}
+      float fb(vec3 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*ns(p);p=p*2.03+7.1;a*=.5;}return s;}` : ''}
       float gln(float v,float w){float d=fwidth(v);if(d<1e-6)return 0.;float f=abs(fract(v-.5)-.5);return (1.-smoothstep(d*w*.5,d*w*.5+d,f))*(1.-smoothstep(.25,.6,d));}
       vec3 ramp(float t){t=clamp(t,0.,1.);vec3 a=vec3(.05,.07,.36),b=vec3(.02,.36,.66),c=vec3(.10,.62,.50),d=vec3(.97,.70,.13),e=vec3(.90,.18,.10);return t<.25?mix(a,b,t*4.):t<.5?mix(b,c,t*4.-1.):t<.75?mix(c,d,t*4.-2.):mix(d,e,t*4.-3.);}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -31,6 +35,7 @@ export function surfaceMaterial(s: GraphStyle, o: { glass: boolean; clip: THREE.
         ${mode === 1 ? 'diffuseColor.rgb=ramp((vM.z*uZ.x+uZ.y)*.5+.5);' : ''}
         ${mode === 2 ? 'diffuseColor.rgb=ramp(acos(clamp(abs(normalize(vMN/uH).z),0.,1.))/1.5708);' : ''}
         ${mode === 3 && o.hasValue ? 'float kk=vVal/(1.+abs(vVal));diffuseColor.rgb=kk<0.?mix(vec3(.93,.92,.88),vec3(.03,.16,.72),sqrt(-kk)):mix(vec3(.93,.92,.88),vec3(.80,.07,.03),sqrt(kk));' : ''}
+        ${mode === 5 ? 'vec3 q=vM*3.2;float w=fb(q*1.3+4.*fb(q*.7));float vn=pow(1.-abs(sin(q.x*1.7+q.y*1.1+q.z*2.1+w*7.)),9.),v2=pow(1.-abs(sin(q.y*4.1-q.z*3.+w*11.)),16.);vec3 bs=mix(vec3(.90,.885,.86),diffuseColor.rgb,.3);diffuseColor.rgb=mix(bs*(.93+.09*w),mix(vec3(.24,.25,.28),diffuseColor.rgb,.5),clamp(vn*.62+v2*.3,0.,.85));' : ''}
         ${mode === 4 ? 'float wn=max(max(gln(gq.x*4.,1.6),gln(gq.y*4.,1.6)),gln(gq.z*4.,1.6)*.0);if(abs(normalize(vMN).z)<.35)wn=max(wn,gln(gq.z*4.,1.6));if(wn<.3)discard;' : 'if(uLine>.5)diffuseColor.rgb=mix(diffuseColor.rgb,uInk,max(gz*.42,gx*.2));'}`);
   };
   m.customProgramCacheKey = () => `loci3${mode}${o.hasValue ? 'v' : ''}`;

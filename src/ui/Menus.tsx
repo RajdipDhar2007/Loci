@@ -26,7 +26,7 @@ const TYPES: [string, string[]][] = [
   ['Calculus', ['z = d/dx(x^3*y)', 'z = int(t^2, t, 0, x)', 'z = sum(sin(n*x)/n, n, 1, 5)']],
   ['Answers', ['sqrt(2) + 5!']],
 ];
-const KEYS: [string, string][] = [['Drag', 'Turn'], ['Scroll or pinch', 'Zoom'], ['Shift + drag, right drag or two fingers', 'Move'], ['Alt + scroll', 'Stretch z only'], ['Double click', 'Zoom in there'], ['Arrow keys', 'Turn'], ['+ and −', 'Zoom'], ['0', 'Back to the start'], ['Enter', 'Next formula'], ['Ctrl + Z, Ctrl + Y', 'Undo, redo']];
+const KEYS: [string, string][] = [['Drag', 'Turn'], ['Scroll or pinch', 'Zoom'], ['Shift + drag, right drag or two fingers', 'Move'], ['Alt + scroll', 'Stretch z only'], ['Double click', 'Zoom in there'], ['Arrow keys', 'Turn'], ['+ and −', 'Zoom'], ['0', 'Back to the start'], ['M', 'Marbles'], ['Enter', 'Next formula'], ['Ctrl + Z, Ctrl + Y', 'Undo, redo']];
 export function Help({ onClose, onQuality }: { onClose: () => void; onQuality: () => void }) {
   const s = useStore(), [tab, setTab] = useState<'type' | 'keys' | 'set'>('type');
   return <Dialog title="Help and settings" wide onClose={onClose}><div className="seg big" role="tablist">{([['type', 'What you can type'], ['keys', 'Moving around'], ['set', 'Settings']] as const).map(([k, n]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{n}</button>)}</div>

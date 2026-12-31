@@ -35,9 +35,12 @@ It is made for students, teachers and anyone who wants to *see* what an equation
 <td><img src="docs/media/gyroid.webp" width="100%" alt="Screenshot: a green gyroid with its formula and a short story"><br><sub><b>Gyroid,</b> one of 41 ready-made examples.</sub></td>
 <td><img src="docs/media/slice.webp" width="100%" alt="Screenshot: the Peaks surface cut at y = 0, with the cut drawn flat in a corner"><br><sub><b>Slice.</b> Cut a shape and see the cut drawn flat.</sub></td>
 </tr>
+<tr>
+<td colspan="2"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/marbles-still.webp"><img src="docs/media/marbles.webp" width="100%" alt="Real recording: marbles are poured over the Peaks surface, roll into the valleys and leave dotted trails"></picture><br><sub><b>Marbles.</b> They roll downhill, so you can see the slope.</sub></td>
+</tr>
 </table>
 
-<sub>These four are real captures of the running app.</sub>
+<sub>These five are real captures of the running app.</sub>
 
 <a name="what-it-understands"></a>
 <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/title-types-still.webp"><img src="docs/art/title-types.webp" width="100%" alt="What it plots: What it understands"></picture>
@@ -66,7 +69,8 @@ Cylinder coordinates (`r`, `θ`) and ball coordinates (`ρ`, `φ`) work too. `lo
 - **Slice:** cut through x, y or z and see the cut drawn flat.
 - **Peaks:** finds tops, hollows and passes.
 - **Crossings:** draws the line where two surfaces meet.
-- **Looks:** solid, glass, metal, pearl or wire, or colour by height, slope or curvature.
+- **Marbles:** drop marbles on a surface, or pour twelve at once, and watch them roll downhill and leave a trail. Move a slider and the ground moves under them.
+- **Looks:** solid, glass, marble, metal, pearl or wire, or colour by height, slope or curvature.
 - **Lists:** folders, notes, tables of points, undo and redo.
 - **Sharing:** a short link that opens your graph from the same side, your phone's share menu, a picture, a file, or an STL for a 3D printer.
 
@@ -86,6 +90,7 @@ Eight short lessons run on the real graph, and you do each step with your own ha
 | `Alt` + scroll | stretch z only |
 | double click | zoom in on that spot |
 | `0` | back to the start |
+| `M` | marbles on or off |
 | `Enter` | next formula |
 | `Ctrl` `Z`, `Ctrl` `Y` | undo, redo |
 
@@ -101,7 +106,7 @@ git clone https://github.com/RajdipDhar2007/Loci.git
 cd Loci
 npm install
 npm run dev       # start it on your computer
-npm test          # 100 tests of the maths, the shapes and the lessons
+npm test          # 105 tests of the maths, the shapes and the lessons
 npm run build     # type check and build into dist/
 ```
 
@@ -110,7 +115,7 @@ npm run build     # type check and build into dist/
 
 ```
 src/math/   reading formulas, building meshes, slope, curvature, peaks
-src/gl/     the graph, axes, materials, background workers, automatic quality
+src/gl/     the graph, axes, materials, marbles, background workers, automatic quality
 src/data/   examples and lessons
 src/ui/     the formula list, keys, tools and menus
 ```
@@ -121,7 +126,7 @@ src/ui/     the formula list, keys, tools and menus
 - It works with a keyboard, has light and dark themes, and stays still when your device asks for reduced motion.
 - **Why it changed:** version 2 showed each shape as a sculpture in a stone hall. Version 3 puts the graph first, because that is what people came for. Files saved by older versions still open.
 
-**How exact is it?** Shapes are drawn as fine meshes, so lengths, areas and volumes are close estimates. Slopes and integrals are worked out numerically, to about eight digits. Very thin or very fast wiggles can be missed until you zoom in.
+**How exact is it?** Shapes are drawn as fine meshes, so lengths, areas and volumes are close estimates. Slopes and integrals are worked out numerically, to about eight digits. Marbles roll on the shape as you see it in the box, slowed down and with a little friction. Very thin or very fast wiggles can be missed until you zoom in.
 
 **Built with** [three.js](https://threejs.org), [mathjs](https://mathjs.org), [React](https://react.dev), [KaTeX](https://katex.org) and [zustand](https://github.com/pmndrs/zustand).
 

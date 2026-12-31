@@ -46,7 +46,7 @@ export interface ParsedGraph {
   error?: string;
 }
 
-export type MaterialName = 'solid' | 'glass' | 'metal' | 'pearl' | 'height' | 'slope' | 'curvature' | 'wire';
+export type MaterialName = 'solid' | 'glass' | 'marble' | 'metal' | 'pearl' | 'height' | 'slope' | 'curvature' | 'wire';
 
 export interface GraphStyle {
   color: string;

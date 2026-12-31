@@ -11,6 +11,7 @@ import { mapOf, shapeOf, toBox, toMath, type Built, type Map3, type Shape } from
 import { cap, chain, crossSection, region, thicken, tube, type F2, type F3, type Mesh, type V3 } from '../math/mesh';
 import { criticalPoints, local, type Critical } from '../math/analysis';
 import type { Axis, Entry, Win } from '../types';
+import { fieldGround, Marbles, meshGround, R, type Ground } from './marbles';
 import type { Params } from '../math/compile';
 
 const AX = { x: 0, y: 1, z: 2 } as const, AXES = ['x', 'y', 'z'] as const, AXC = { light: ['#D8432B', '#12875F', '#2A5BE8'], dark: ['#FF7A63', '#45D6A2', '#7FA5FF'] };
@@ -26,7 +27,7 @@ const sigWin = (w: Win) => AXES.map((x) => w[x].map((v) => v.toPrecision(12)).jo
 export const drawable = (e: Entry) => e.visible && (e.type === 'table' || (e.type === 'expr' && !['empty', 'error', 'parameter', 'define', 'value'].includes(e.parsed.kind)));
 
 export class Graph {
-  e: Engine; win: Win = { x: [-5, 5], y: [-5, 5], z: [-5, 5] }; private goal: Win = this.win; private world: World | null = null; tool: 'look' | 'trace' = 'look';
+  e: Engine; win: Win = { x: [-5, 5], y: [-5, 5], z: [-5, 5] }; private goal: Win = this.win; private world: World | null = null; tool: 'look' | 'trace' | 'marble' = 'look'; marbles = new Marbles(); private grounds = new Map<string, { key: string; g: Ground }>(); private stale = true; private lay = '';
   onProbe?: (p: Probe | null) => void; onSection?: (s: Section[]) => void; onPins?: (c: Critical[]) => void; onWin?: (w: Win) => void; onBusy?: (b: boolean) => void;
   private pieces = new Map<string, Piece>(); private things = new THREE.Group(); private cut = new THREE.Group(); private pinG = new THREE.Group(); private crossG = new THREE.Group(); private beads: { mesh: THREE.InstancedMesh; p: V3[]; age: number[]; flow: (p: V3) => V3; key: string } | null = null;
   private box: LineSegments2; private grid: THREE.Mesh; private gridM = gridMaterial(); private axes = new THREE.Group(); private labels: THREE.Sprite[] = []; private tex = new Map<string, THREE.CanvasTexture>(); private dark = false; private view: View = { box: true, grid: true, axes: true, numbers: true, persp: 0.25 };
@@ -37,7 +38,7 @@ export class Graph {
     this.e = new Engine(mount, q); const s = this.e.scene; try { this.worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }); this.worker.onmessage = (ev: MessageEvent<Answer>) => this.receive(ev.data); this.worker.onerror = () => { this.worker = null; this.flying = false; }; } catch { this.worker = null; }
     const c: number[] = []; for (const a of [-1, 1]) for (const b of [-1, 1]) c.push(-1, a, b, 1, a, b, a, -1, b, a, 1, b, a, b, -1, a, b, 1);
     this.box = new LineSegments2(new LineSegmentsGeometry().setPositions(c), new LineMaterial({ linewidth: 1.3, transparent: true, opacity: 0.75, depthWrite: false })); this.box.userData.noAO = true; this.grid = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.gridM); this.grid.userData.noAO = true; this.guide = new LineSegments2(new LineSegmentsGeometry().setPositions([0, 0, 0, 0, 0, 1]), new LineMaterial({ linewidth: 1.4, transparent: true, depthWrite: false, opacity: 0.8 })); this.guide.userData.noAO = true; this.guide.visible = false; this.guide.frustumCulled = false;
-    this.makeAxes(); this.makeMark(); s.add(this.grid, this.box, this.axes, this.things, this.cut, this.pinG, this.crossG, this.mark, this.guide); this.e.onTick((dt, t) => this.tick(dt, t)); this.events(); this.theme(false);
+    this.makeAxes(); this.makeMark(); s.add(this.grid, this.box, this.axes, this.things, this.cut, this.pinG, this.crossG, this.mark, this.guide, this.marbles.group); this.e.onTick((dt, t) => this.tick(dt, t)); this.events(); this.theme(false);
   }
   theme(dark: boolean) {
     this.dark = dark; this.e.scene.background = backdrop(dark); this.e.scene.backgroundIntensity = dark ? 1 : 2.4; (this.box.material as LineMaterial).color.set(dark ? '#5c6780' : '#a3abb9'); this.gridM.uniforms.uC.value.set(dark ? '#8d9ab6' : '#6d778a'); (this.guide.material as LineMaterial).color.set(dark ? '#ffffff' : '#1a2233'); this.e.scene.environmentIntensity = dark ? 0.5 : 0.62;
@@ -59,11 +60,11 @@ export class Graph {
       const p = this.pointers.get(ev.pointerId); if (p) { p.x = ev.clientX; p.y = ev.clientY; }
       if (this.pointers.size === 2) { const [a, b] = [...this.pointers.values()], d = Math.hypot(a.x - b.x, a.y - b.y), x = (a.x + b.x) / 2, y = (a.y + b.y) / 2; if (pinch > 0 && d > 0) this.zoom(pinch / d, undefined, true); this.pan(x - cx, y - cy, true); pinch = d; cx = x; cy = y; return; }
       if (sliding && this.hold) { this.pan(ev.clientX - this.hold.x, ev.clientY - this.hold.y, true); this.hold = { x: ev.clientX, y: ev.clientY }; return; }
-      if (ev.buttons || ev.pointerType !== 'mouse' || performance.now() - this.lastProbe < 30) return; this.lastProbe = performance.now(); this.probe(ev);
+      if (ev.buttons || ev.pointerType !== 'mouse' || this.tool === 'marble' || performance.now() - this.lastProbe < 30) return; this.lastProbe = performance.now(); this.probe(ev);
     }, true);
-    const up = (ev: PointerEvent) => { const two = this.pointers.size === 2; this.pointers.delete(ev.pointerId); if (this.pointers.size === 0) { sliding = false; this.hold = null; this.e.controls.enabled = true; } if (!two && ev.type === 'pointerup' && ev.pointerType !== 'mouse' && Math.hypot(ev.clientX - dx, ev.clientY - dy) < 8) this.probe(ev); };
+    const up = (ev: PointerEvent) => { const two = this.pointers.size === 2; this.pointers.delete(ev.pointerId); if (this.pointers.size === 0) { sliding = false; this.hold = null; this.e.controls.enabled = true; } if (two || ev.type !== 'pointerup' || Math.hypot(ev.clientX - dx, ev.clientY - dy) >= 8) return; if (this.tool === 'marble') { if (ev.button === 0) this.dropOn(ev); } else if (ev.pointerType !== 'mouse') this.probe(ev); };
     el.addEventListener('pointerup', up, true); el.addEventListener('pointercancel', up, true); el.addEventListener('pointerleave', () => this.clearProbe());
-    el.addEventListener('dblclick', (ev) => { const h = this.pick(ev), at = h ? toMath(mapOf(this.win), h.p) : null; const w = {} as Win; AXES.forEach((a, i) => { const s = this.goal[a], r = (s[1] - s[0]) / 4, c = at ? at[i] : (s[0] + s[1]) / 2; w[a] = [c - r, c + r]; }); this.setWin(w); });
+    el.addEventListener('dblclick', (ev) => { if (this.tool === 'marble') return; const h = this.pick(ev), at = h ? toMath(mapOf(this.win), h.p) : null; const w = {} as Win; AXES.forEach((a, i) => { const s = this.goal[a], r = (s[1] - s[0]) / 4, c = at ? at[i] : (s[0] + s[1]) / 2; w[a] = [c - r, c + r]; }); this.setWin(w); });
   }
   /** k below 1 comes closer. The box stays where it is; the numbers on it change. */
   zoom(k: number, only?: Axis, now = false) { const w = {} as Win; for (const a of AXES) { const [lo, hi] = this.goal[a], c = (lo + hi) / 2, r = Math.min(5e8, Math.max(5e-7, (hi - lo) / 2 * (only && only !== a ? 1 : k))); w[a] = [snap(c, r) - r, snap(c, r) + r]; } this.setWin(w, now); }
@@ -108,7 +109,7 @@ export class Graph {
   private tick(dt: number, t: number) {
     if (this.spin && !this.pointers.size) { this.e.controls.autoRotate = true; this.e.wake(); } else this.e.controls.autoRotate = false;
     if (!same(this.win, this.goal)) { this.win = lerpWin(this.win, this.goal, 1 - Math.exp(-dt * 16)); this.moving = Math.max(this.moving, 0.12); this.e.wake(); } else if (this.win !== this.goal) { this.win = this.goal; this.e.wake(); } if (this.moving > 0) { this.moving -= dt; this.e.wake(); } if (!this.world) return; this.next();
-    for (const e of this.world.entries) { const p = this.pieces.get(e.id); if (!p) continue; if (p.grow < 1) { p.grow = Math.min(1, p.grow + dt / 0.6); this.e.wake(); } this.dress(p, e); } this.frame(); this.settle(); if (this.beads) this.stir(dt); void t;
+    for (const e of this.world.entries) { const p = this.pieces.get(e.id); if (!p) continue; if (p.grow < 1) { p.grow = Math.min(1, p.grow + dt / 0.6); this.e.wake(); } this.dress(p, e); } this.frame(); this.settle(); this.roll(dt); if (this.beads) this.stir(dt); void t;
   }
   private frame() {
     const w = this.win, m = mapOf(w), v = this.view, [az, pol] = this.e.angles, top = pol < 0.06 || pol > Math.PI - 0.06; this.steps = AXES.map((a) => niceStep(w[a][1] - w[a][0], 5)) as V3; const o = m.c.map((c, i) => -c / m.h[i]) as V3, inn = o.map((k) => Math.abs(k) <= 1.0001), edge = o.map((k) => THREE.MathUtils.clamp(k, -1, 1)) as V3;
@@ -148,7 +149,7 @@ export class Graph {
   setCross(on: boolean) { this.cross = on; this.extras = ''; this.e.wake(); }
   private settle() {
     const key = [sigWin(this.win), this.slice?.axis, this.slice?.c, this.pins, this.cross, [...this.pieces.values()].map((p) => p.sig + p.q + p.color).join()].join('#'); if (this.extras === key) return; this.extras = key; const m = mapOf(this.win); for (const p of this.pieces.values()) p.shape = p.entry.type === 'expr' ? shapeOf(p.entry.parsed, p.entry.style, this.world!.params, this.win) : {};
-    const s = this.slice; if (!s) this.knife.set(new THREE.Vector3(0, 0, -1), 1e6); else { const a = AX[s.axis], n = new THREE.Vector3(); n.setComponent(a, a === 1 ? 1 : -1); const c = (s.c - m.c[a]) / m.h[a]; this.knife.set(n, (a === 1 ? -c : c) + 2e-4); } this.buildCut(m); this.buildCross(); this.buildPins(m); this.buildBeads(m); this.e.wake(0.1);
+    const s = this.slice; if (!s) this.knife.set(new THREE.Vector3(0, 0, -1), 1e6); else { const a = AX[s.axis], n = new THREE.Vector3(); n.setComponent(a, a === 1 ? 1 : -1); const c = (s.c - m.c[a]) / m.h[a]; this.knife.set(n, (a === 1 ? -c : c) + 2e-4); } this.buildCut(m); this.buildCross(); this.buildPins(m); this.buildBeads(m); this.stale = true; this.e.wake(0.1);
   }
   private buildCut(m: Map3) {
     dispose(this.cut); const s = this.slice; if (!s) { this.onSection?.([]); return; } const a = AX[s.axis], c = (s.c - m.c[a]) / m.h[a], out: Section[] = [], up = (l: number[]): V3[] => { const o: V3[] = []; for (let k = 0; k < l.length; k += 2) o.push(a === 2 ? [l[k], l[k + 1], c] : a === 1 ? [l[k], c, l[k + 1]] : [c, l[k], l[k + 1]]); return o; }, n = this.moving > 0 ? 70 : 150;
@@ -173,6 +174,26 @@ export class Graph {
   }
   private flat = false;
   private stir(dt: number) { const b = this.beads!, M = new THREE.Matrix4(); this.e.wake(); for (let i = 0; i < b.p.length; i++) { const p = b.p[i]; b.age[i] -= dt; if (b.age[i] <= 0 || p.some((c) => Math.abs(c) > 1)) { const z = this.grid.position.z; b.p[i] = [Math.random() * 1.9 - 0.95, Math.random() * 1.9 - 0.95, this.flat ? z : Math.random() * 1.9 - 0.95]; b.age[i] = 1.5 + Math.random() * 3; } else { const d = b.flow(p), l = Math.hypot(...d), s = l > 0 ? Math.min(1, 0.25 + l / (1 + l)) * 0.55 * dt / l : 0; for (let c = 0; c < 3; c++) p[c] += (d[c] || 0) * s; } const k = Math.min(1, b.age[i] * 3); M.makeScale(k, k, k).setPosition(...b.p[i]); b.mesh.setMatrixAt(i, M); } b.mesh.instanceMatrix.needsUpdate = true; }
+
+  /* ---------------------------------------------------------------- marbles */
+  private get skins() { return [...this.pieces.values()].filter((p) => p.built?.mesh && !p.built.curve); }
+  private roll(dt: number) {
+    const b = this.marbles; b.setWin(this.win); if (!b.list.length || this.win !== this.goal) return;
+    if (this.stale) {
+      this.stale = false; const w = sigWin(this.win), now = mapOf(this.win), live = this.skins, lay = live.map((p) => p.sig.replace(w, '')).join('#'); for (const id of this.grounds.keys()) if (!live.some((p) => p.id === id)) this.grounds.delete(id);
+      const list = live.map((p) => { const key = p.sig + w + p.q, old = this.grounds.get(p.id); if (old?.key === key) return old.g; const d = p.entry.domain, part = !!p.entry.parsed.cuts || !!(d && Object.keys(d).length), f = p.shape.field, g = f && !part ? fieldGround(f, !!p.shape.solid, p.shape.height) : meshGround(p.built!.mesh!, (v) => toBox(now, toMath(p.map, v))); this.grounds.set(p.id, { key, g }); return g; }); b.setGrounds(list, lay !== this.lay); this.lay = lay;
+    }
+    if (b.tick(dt)) this.e.wake();
+  }
+  private dropOn(ev: { clientX: number; clientY: number }) { const h = this.pick(ev); if (h && !this.pieces.get(h.id)?.built?.curve) this.dropAt(h.p); }
+  private dropAt(p: V3) { this.stale = true; this.marbles.drop([p[0], p[1], p[2] + R + 0.2]); this.e.wake(); }
+  get canRoll() { return this.skins.length > 0; }
+  /** Marbles over random spots of the surfaces you can see. False when there is nothing to roll on. */
+  pour(n = 12): boolean {
+    const spots: V3[] = [], now = mapOf(this.win), L = this.skins; for (let k = 0; k < n * 60 && spots.length < n && L.length; k++) { const q = L[k % L.length], m = q.built!.mesh!, i = Math.floor(Math.random() * m.pos.length / 3) * 3, p = toBox(now, toMath(q.map, [m.pos[i], m.pos[i + 1], m.pos[i + 2]])); if (p.every((c) => Math.abs(c) < 0.94) && spots.every((o) => Math.hypot(o[0] - p[0], o[1] - p[1], o[2] - p[2]) > 2.3 * R)) spots.push(p); }
+    spots.forEach((p) => this.dropAt(p)); return spots.length > 0;
+  }
+  clearMarbles() { this.marbles.clear(); this.e.wake(); }
 
   piece(id: string) { return this.pieces.get(id); }
   /** A solid file for a 3D printer, 80 mm wide. */
