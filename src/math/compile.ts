@@ -12,7 +12,12 @@ export type Params = Record<string, number>;
 export type Fn = (x?: number, y?: number, z?: number, t?: number, u?: number, v?: number) => number;
 export type Maker = (params: Params) => Fn;
 
-const SLOTS = ['x', 'y', 'z', 't', 'u', 'v'];
+export const SLOTS = ['x', 'y', 'z', 't', 'u', 'v'];
+const GREEK = ['alpha', 'beta', 'delta', 'epsilon', 'lambda', 'mu', 'omega', 'sigma', 'theta', 'rho', 'phi', 'psi', 'xi', 'eta', 'zeta', 'kappa', 'nu', 'chi'];
+/** What the other lines of the list have defined. */
+export interface Env { fns: Record<string, { params: string[]; body: string }>; names: Set<string> }
+export interface Options { env?: Env; /** r, theta, rho and phi mean places in space */ coords?: boolean; /** read these names as other slots */ rename?: Record<string, string> }
+export const NO_ENV: Env = { fns: {}, names: new Set() };
 
 export const LIB: Record<string, (...a: number[]) => number> = {
   sin: Math.sin, cos: Math.cos, tan: Math.tan,
@@ -50,22 +55,41 @@ const LOGIC: Record<string, string> = { and: '&&', or: '||' };
 
 interface AnyNode { type: string; name?: string; value?: unknown; fn?: unknown; args?: MathNode[]; content?: MathNode; condition?: MathNode; trueExpr?: MathNode; falseExpr?: MathNode; conditionals?: string[]; params?: MathNode[] }
 
-/** `xy`, `xyz`: students write products without a sign. Split those, and nothing else. */
-const splitProduct = (name: string) => (/^[xyz]{2,}$/.test(name) ? name.split('') : null);
+interface Ctx { free: Set<string>; used: Set<string>; scope: Map<string, string>; env: Env; coords: boolean; rename: Record<string, string>; stack: string[]; n: { k: number } }
+export const known = (name: string) => Object.hasOwn(LIB, name) || Object.hasOwn(CONST, name) || ['diff', 'int', 'integral', 'sum', 'prod'].includes(name);
+/** `xy`, `ab`: people write products without a sign. Names that mean something stay whole. */
+const letters = (name: string, c: Ctx) => (name.length > 1 && /^[A-Za-z]+$/.test(name) && !GREEK.includes(name) && !known(name) && !c.env.names.has(name) && !Object.hasOwn(c.env.fns, name) && !c.scope.has(name) ? name.split('') : null);
 
-function emit(node: MathNode, free: Set<string>, used: Set<string>): string {
+function emit(node: MathNode, c: Ctx): string {
   const n = node as unknown as AnyNode;
-  const go = (m: MathNode) => emit(m, free, used);
-  const symbol = (name: string): string => {
-    if (SLOTS.includes(name)) { used.add(name); return name; }
+  const go = (m: MathNode) => emit(m, c);
+  const symbol = (raw: string): string => {
+    if (c.scope.has(raw)) return c.scope.get(raw)!;
+    const name = c.rename[raw] ?? raw;
+    if (SLOTS.includes(name)) { c.used.add(name); return name; }
+    if (Object.hasOwn(c.env.fns, name)) { const f = c.env.fns[name]; if (f.params.length) throw new Error(`${name} needs brackets, like ${name}(${f.params.join(', ')})`); return call(name, []); }
+    if (c.coords && !c.env.names.has(name)) {
+      if (name === 'r') { c.used.add('x').add('y'); return 'M.hypot(x,y)'; }
+      if (name === 'theta') { c.used.add('x').add('y'); return 'M.turn(y,x)'; }
+      if (name === 'rho') { c.used.add('x').add('y').add('z'); return 'M.hypot(x,y,z)'; }
+    }
     if (Object.hasOwn(CONST, name)) return CONST[name];
-    const parts = splitProduct(name);
+    const parts = letters(name, c);
     if (parts) return `(${parts.map(symbol).join('*')})`;
     if (Object.hasOwn(LIB, name)) throw new Error(`${name} needs brackets, like ${name}(x)`);
     if (!/^[A-Za-z\u0370-\u03ff][\w\u0370-\u03ff]*$/.test(name)) throw new Error(`Unknown symbol ${name}`);
-    free.add(name);
+    c.free.add(name);
     return `P_${encode(name)}`;
   };
+  /** a user's own function, written out in place */
+  const call = (name: string, args: string[]): string => {
+    const f = c.env.fns[name]; if (c.stack.includes(name)) throw new Error(`${name} is defined by itself`);
+    if (args.length !== f.params.length) throw new Error(`${name} takes ${f.params.length} value${f.params.length === 1 ? '' : 's'}`);
+    const scope = new Map(f.params.map((p) => [p, `L${c.n.k++}`])), body = emit(parse(f.body), { ...c, scope, rename: {}, stack: [...c.stack, name] });
+    return args.length ? `((${[...scope.values()].join(',')})=>${body})(${args.join(',')})` : `(${body})`;
+  };
+  /** diff, int, sum and prod give one letter a meaning of its own inside */
+  const bound = (a: MathNode[], k: number) => { const v = (a[1] as unknown as AnyNode)?.name; if (!v || a.length !== k) return null; const l = `L${c.n.k++}`; return { v, l, body: emit(a[0], { ...c, scope: new Map(c.scope).set(v, l) }) }; };
   switch (n.type) {
     case 'ConstantNode': {
       if (n.value === true) return '1';
@@ -93,35 +117,55 @@ function emit(node: MathNode, free: Set<string>, used: Set<string>): string {
       throw new Error(`"${fn}" is not supported`);
     }
     case 'FunctionNode': {
-      const f = n.fn as { name?: string } | string; const name = typeof f === 'string' ? f : f.name ?? '';
-      const a = n.args!.map(go);
+      const f = n.fn as { name?: string } | string; const name = typeof f === 'string' ? f : f.name ?? '', A = n.args!;
+      if (name === 'diff') { const b = bound(A, 2); if (!b) throw new Error('Write diff(formula, x)'); return `M.diff((${b.l})=>${b.body},${symbol(b.v)})`; }
+      if (name === 'int' || name === 'integral') { const b = bound(A, 4); if (!b) throw new Error('Write int(formula, t, from, to)'); return `M.int((${b.l})=>${b.body},${go(A[2])},${go(A[3])})`; }
+      if (name === 'sum' || name === 'prod') { const b = bound(A, 4); if (!b) throw new Error(`Write ${name}(formula, n, from, to)`); return `M.${name}((${b.l})=>${b.body},${go(A[2])},${go(A[3])})`; }
+      const a = A.map(go);
+      if (Object.hasOwn(c.env.fns, name) && c.env.fns[name].params.length) return call(name, a);
       if (Object.hasOwn(LIB, name)) {
         if (!a.length) throw new Error(`${name} needs a value inside the brackets`);
         return `M.${name}(${a.join(',')})`;
       }
       /* x(y + 1) and a(x + 2) mean multiplication, not a function call */
-      if (a.length === 1 && (name.length === 1 || splitProduct(name) || Object.hasOwn(CONST, name))) return `(${symbol(name)}*(${a[0]}))`;
+      if (a.length === 1 && (name.length === 1 || GREEK.includes(name) || Object.hasOwn(CONST, name) || c.env.names.has(name) || c.scope.has(name))) return `(${symbol(name)}*(${a[0]}))`;
+      /* xsin(y) is x times sin(y) */
+      for (let k = 1; k < name.length; k++) { const tail = name.slice(k); if (/^[A-Za-z]+$/.test(name.slice(0, k)) && (Object.hasOwn(LIB, tail) || (Object.hasOwn(c.env.fns, tail) && c.env.fns[tail].params.length))) return `(${name.slice(0, k).split('').map(symbol).join('*')}*${Object.hasOwn(LIB, tail) ? `M.${tail}(${a.join(',')})` : call(tail, a)})`; }
+      const parts = letters(name, c); if (a.length === 1 && parts && parts.length < 4) return `(${parts.map(symbol).join('*')}*(${a[0]}))`;
       throw new Error(`Unknown function ${name}`);
     }
     case 'ConditionalNode': return `(${go(n.condition!)}?${go(n.trueExpr!)}:${go(n.falseExpr!)})`;
     case 'RelationalNode': {
       const p = n.params!.map(go);
-      return `(${n.conditionals!.map((c, i) => `(${p[i]}${COMPARE[c]}${p[i + 1]})`).join('&&')}?1:0)`;
+      return `(${n.conditionals!.map((k, i) => `(${p[i]}${COMPARE[k]}${p[i + 1]})`).join('&&')}?1:0)`;
     }
     default: throw new Error('That kind of expression is not supported');
   }
 }
 
 const encode = (s: string) => [...s].map((c) => (/\w/.test(c) ? c : `$${c.charCodeAt(0)}`)).join('');
-const M = Object.freeze({ ...LIB, p2: (a: number) => a * a, p3: (a: number) => a * a * a, p4: (a: number) => { const b = a * a; return b * b; } });
+type F1 = (x: number) => number;
+const GX = [0.1834346424956498, 0.525532409916329, 0.7966664774136267, 0.9602898564975363], GW = [0.362683783378362, 0.3137066458778873, 0.2223810344533745, 0.1012285362903763];
+const series = (f: F1, a: number, b: number, s: number, op: (p: number, q: number) => number) => { a = Math.round(a); b = Math.min(Math.round(b), a + 5000); for (let k = a; k <= b; k++) s = op(s, f(k)); return s; };
+const EXTRA = {
+  p2: (a: number) => a * a, p3: (a: number) => a * a * a, p4: (a: number) => { const b = a * a; return b * b; },
+  turn: (y: number, x: number) => { const a = Math.atan2(y, x); return a < 0 ? a + 2 * Math.PI : a; },
+  diff: (f: F1, x: number) => { const h = 1e-3 * Math.max(1, Math.abs(x)); return (8 * (f(x + h) - f(x - h)) - f(x + 2 * h) + f(x - 2 * h)) / (12 * h); },
+  int: (f: F1, a: number, b: number) => { let s = 0; const n = 6, h = (b - a) / n / 2; for (let i = 0; i < n; i++) { const m = a + h * (2 * i + 1); for (let k = 0; k < 4; k++) s += GW[k] * (f(m - h * GX[k]) + f(m + h * GX[k])); } return s * h; },
+  sum: (f: F1, a: number, b: number) => series(f, a, b, 0, (p, q) => p + q), prod: (f: F1, a: number, b: number) => series(f, a, b, 1, (p, q) => p * q),
+};
+const M = Object.freeze({ ...LIB, ...EXTRA });
+const D = Math.PI / 180, into = Object.fromEntries(['sin', 'cos', 'tan', 'cot', 'sec', 'csc'].map((k) => [k, (x: number) => LIB[k](x * D)])), from = Object.fromEntries(['asin', 'acos', 'acot', 'asec', 'acsc'].map((k) => [k, (x: number) => LIB[k](x) / D]));
+const MDEG = Object.freeze({ ...M, ...into, ...from, atan: (y: number, x?: number) => (x === undefined ? Math.atan(y) : Math.atan2(y, x)) / D, atan2: (y: number, x: number) => Math.atan2(y, x) / D, turn: (y: number, x: number) => EXTRA.turn(y, x) / D });
+/** Set this in the values to work in degrees. */
+export const DEG = '\u00b0';
 
 export interface Compiled { make: Maker; free: string[]; used: string[]; node: MathNode }
 
-export function compile(src: string): Compiled {
-  const node = parse(src);
-  const free = new Set<string>(), used = new Set<string>();
-  const body = emit(node, free, used);
-  const head = [...free].map((f) => `const P_${encode(f)}=P[${JSON.stringify(f)}]===undefined?1:+P[${JSON.stringify(f)}];`).join('');
+export function compile(src: string, o: Options = {}): Compiled {
+  const node = parse(src), c: Ctx = { free: new Set(), used: new Set(), scope: new Map(), env: o.env ?? NO_ENV, coords: !!o.coords, rename: o.rename ?? {}, stack: [], n: { k: 0 } };
+  const body = emit(node, c), free = [...c.free];
+  const head = free.map((f) => `const P_${encode(f)}=P[${JSON.stringify(f)}]===undefined?1:+P[${JSON.stringify(f)}];`).join('');
   const outer = new Function('M', 'P', `"use strict";${head}return (x,y,z,t,u,v)=>${body};`) as (m: typeof M, p: Params) => Fn;
-  return { make: (p) => outer(M, p), free: [...free], used: [...used], node };
+  return { make: (p) => outer(p[DEG] ? MDEG as typeof M : M, p), free, used: [...c.used], node };
 }

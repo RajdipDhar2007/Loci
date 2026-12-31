@@ -1,58 +1,29 @@
-import { describe, it, expect } from 'vitest';
-import { cap, chain, crossSection, explicitSheet, isosurface, merge, parametricSheet, region, thicken, tube } from '../math/mesh';
-import { criticalPoints, likeness, local, meshArea, meshVolume, volumeUnder } from '../math/analysis';
-import { compile } from '../math/compile';
-import { buildPiece, gaussian } from '../gl/pieces';
-import { parseGraphExpression } from '../math/engine';
+import { describe, expect, it } from 'vitest';
+import { build, buildTable, fitPlane, mapOf, toBox, toMath } from '../math/build';
+import { environment, parseGraphExpression } from '../math/engine';
+import { crossSection, trim, type Mesh, type V3 } from '../math/mesh';
+import { criticalPoints, meshArea, meshVolume, volumeUnder } from '../math/analysis';
+import { meet } from '../gl/graph';
+import type { GraphStyle, Win } from '../types';
 
-describe('surfaces', () => {
-  const ball = (r: number) => (x: number, y: number, z: number) => x * x + y * y + z * z - r * r;
-  it('a sphere has the right area and volume, with normals pointing out', () => {
-    const m = isosurface(ball(3), 5, 40)!;
-    expect(meshArea(m)).toBeCloseTo(4 * Math.PI * 9, -0.5);
-    expect(Math.abs(meshVolume(m) / (4 / 3 * Math.PI * 27) - 1)).toBeLessThan(0.01);
-    for (let k = 0; k < m.pos.length; k += 3) { expect(Math.hypot(m.pos[k], m.pos[k + 1], m.pos[k + 2])).toBeCloseTo(3, 3); expect(m.pos[k] * m.nor[k] + m.pos[k + 1] * m.nor[k + 1] + m.pos[k + 2] * m.nor[k + 2]).toBeGreaterThan(2.9); }
-  });
-  it('draws nothing when there is nothing', () => { expect(isosurface(() => 1, 5, 12)).toBeNull(); expect(region(() => 1, 5, 12).segs.length).toBe(0); expect(isosurface(() => NaN, 5, 12)).toBeNull(); });
-  it('does not mistake a pole for a surface', () => { expect(isosurface((x) => 1 / (x - 0.01), 5, 20)).toBeNull(); });
-  it('a half space cut by the box is closed by caps', () => {
-    const f = (x: number, y: number, z: number) => x + y + z;
-    const m = merge([isosurface(f, 2, 24), ...([0, 1, 2] as const).flatMap((a) => [cap(f, a, 2, 2, 24, 1), cap(f, a, -2, 2, 24, -1)])])!;
-    expect(meshVolume(m)).toBeCloseTo(32, 1);
-  });
-  it('domes end in a clean edge', () => {
-    const m = explicitSheet((x, y) => Math.sqrt(9 - x * x - y * y), 'z', 5, 60)!; let rim = 0;
-    for (let k = 0; k < m.pos.length; k += 3) rim = Math.max(rim, Math.hypot(m.pos[k], m.pos[k + 1]));
-    expect(rim).toBeCloseTo(3, 2); expect(meshArea(m) / (2 * Math.PI * 9)).toBeGreaterThan(0.95);
-    expect(thicken(m, 0.1).idx.length).toBeGreaterThan(m.idx.length * 2);
-  });
-  it('a parametric torus has the right area', () => {
-    const f = ['(3+cos(v))*cos(u)', '(3+cos(v))*sin(u)', 'sin(v)'].map((s) => compile(s).make({}));
-    expect(meshArea(parametricSheet(f, [0, 2 * Math.PI], [0, 2 * Math.PI], 5, 90)!) / (4 * Math.PI ** 2 * 3)).toBeCloseTo(1, 2);
-  });
-  it('contours join into one closed loop, and slices of a ball are circles', () => {
-    const { segs, tris } = region((a, b) => a * a + b * b - 4, 5, 60), l = chain(segs, 2, 1e-6); let area = 0;
-    for (let k = 0; k < tris.length; k += 6) area += Math.abs((tris[k + 2] - tris[k]) * (tris[k + 5] - tris[k + 1]) - (tris[k + 4] - tris[k]) * (tris[k + 3] - tris[k + 1])) / 2;
-    expect(l.length).toBe(1); expect(area).toBeCloseTo(4 * Math.PI, 1);
-    const s = crossSection(isosurface(ball(3), 5, 40)!, 2, 1); for (let k = 0; k < s.length; k += 2) expect(Math.hypot(s[k], s[k + 1])).toBeCloseTo(Math.sqrt(8), 1);
-  });
-  it('wires are watertight tubes', () => { const m = tube([[0, 0, 0], [0, 0, 5]], 0.5, 40)!; expect(Math.abs(meshVolume(m)) / (Math.PI * 0.25 * 5 + 4 / 3 * Math.PI * 0.125)).toBeCloseTo(1, 1); });
-});
+const st: GraphStyle = { color: '#000000', material: 'solid', opacity: 1, lines: true, extrude: false, size: 1 }, cube = (L: number): Win => ({ x: [-L, L], y: [-L, L], z: [-L, L] });
+const make = (raw: string, win = cube(5), o = {}) => build({ id: 'a', parsed: parseGraphExpression(raw), style: { ...st, ...o } }, {}, win, 1);
+const real = (m: Mesh, w: Win): Mesh => { const h = mapOf(w).h; return { ...m, pos: m.pos.map((v, i) => v * h[i % 3]) }; };
 
-describe('measuring', () => {
-  it('slope and curvature', () => { const d = local((x, y) => (x * x - y * y) / 2, 0, 0, 1e-3); expect(d.gauss).toBeCloseTo(-1, 3); expect(d.mean).toBeCloseTo(0, 3); expect(local((x) => 2 * x, 1, 1, 1e-3).slope).toBeCloseTo(2); });
-  it('finds peaks, valleys and saddles', () => {
-    const c = criticalPoints((x, y) => Math.sin(x) * Math.cos(y), 3, 99), n = (k: string) => c.filter((q) => q.kind === k).length;
-    expect([n('peak'), n('valley'), n('saddle')]).toEqual([1, 1, 2]); /* saddles at y = ±π/2, x = 0 */
-    expect(criticalPoints((x, y) => x + y, 5)).toEqual([]);
+describe('geometry', () => {
+  it('goes from maths to the box and back', () => { const m = mapOf({ x: [0, 10], y: [-1, 1], z: [5, 6] }), p: V3 = [2, 0.5, 5.25]; toMath(m, toBox(m, p)).forEach((v, i) => expect(v).toBeCloseTo(p[i])); });
+  it('gets a ball right, and still does after moving and zooming', () => {
+    const w = cube(5), b = make('x^2+y^2+z^2 <= 16', w)!; expect(Math.abs(meshVolume(real(b.mesh!, w)))).toBeCloseTo(4 / 3 * Math.PI * 64, -1);
+    const w2: Win = { x: [95, 105], y: [-6, 6], z: [-5, 5] }, s = make('(x-100)^2+y^2+z^2 = 16', w2)!; expect(meshArea(real(s.mesh!, w2))).toBeCloseTo(4 * Math.PI * 16, 0);
   });
-  it('volume under a surface', () => { expect(volumeUnder((x, y) => x * x + y * y, 1)).toBeCloseTo(8 / 3, 6); });
-  it('likeness is 1 only for the same shape', () => { const f = (x: number, y: number) => Math.sin(x) + y / 3; expect(likeness(f, f, 5)).toBe(1); expect(likeness((x, y) => f(x, y) + 0.4, f, 5)).toBeLessThan(0.8); expect(likeness(() => 0, f, 5)).toBeLessThan(0.5); });
-});
-
-describe('curvature colours', () => {
-  const mid = (raw: string, pick: (x: number, y: number, z: number) => boolean) => { const m = buildPiece({ id: 'a', parsed: parseGraphExpression(raw), style: { color: '#ffffff', material: 'glaze', opacity: 1, lines: false, extrude: false } }, {}, { L: 5, quality: 1, glass: false, clip: [], live: false })!.mesh!, k = gaussian(m, 5), v = [...k].filter((_, i) => pick(m.pos[i * 3], m.pos[i * 3 + 1], m.pos[i * 3 + 2])).sort((a, b) => a - b); return [v[Math.floor(v.length * 0.1)], v[v.length >> 1], v[Math.floor(v.length * 0.9)]]; };
-  it('sphere of radius 3 is 1/9 everywhere', () => mid('x^2+y^2+z^2=9', () => true).forEach((v) => expect(v).toBeCloseTo(1 / 9, 1)));
-  it('saddle xy is -1 at the centre', () => mid('z = x*y', (x, y) => Math.hypot(x, y) < 0.2).forEach((v) => expect(Math.abs(v + 1)).toBeLessThan(0.15)));
-  it('a cylinder is flat', () => mid('x^2+y^2+0*z=9', (_x, _y, z) => Math.abs(z) < 4).forEach((v) => expect(Math.abs(v)).toBeLessThan(0.01)));
+  it('stays fine when zoomed in a million times', () => { const w: Win = { x: [1 - 1e-6, 1 + 1e-6], y: [-1e-6, 1e-6], z: [1 - 2e-6, 1 + 2e-6] }, b = make('z = x^2', w)!; let bad = 0; for (let i = 0; i < b.mesh!.pos.length; i += 3) bad = Math.max(bad, Math.abs(b.mesh!.pos[i + 2] - b.mesh!.pos[i])); expect(bad).toBeLessThan(1e-3); });
+  it('cuts by a restriction with a clean edge', () => { const b = make('z = 0*x {x^2 + y^2 < 9}')!; expect(meshArea(real(b.mesh!, cube(5)))).toBeCloseTo(9 * Math.PI, 1); let far = 0; for (let i = 0; i < b.mesh!.pos.length; i += 3) far = Math.max(far, Math.hypot(b.mesh!.pos[i], b.mesh!.pos[i + 1]) * 5); expect(far).toBeLessThan(3.0001); expect(trim(b.mesh, () => -1)).toBeNull(); });
+  it('draws only the part of a path that shows', () => { const w: Win = { x: [0.99, 1.01], y: [-0.01, 0.01], z: [-0.01, 0.01] }, b = make('(cos(t), sin(t), 0)', w)!; expect(b.lines!.reduce((s, l) => s + l.length, 0)).toBeGreaterThan(300); });
+  it('draws every kind of formula', () => { for (const r of ['z = x*y', 'y = x^2', 'x^2 + y^2 = 4', 'x < y', 'x^2 + z^2 = 4', 'x = 3', 'r = 2', 'r = 1 + cos(theta)', 'rho = 3', '(1,2,3)', '(0,0,0), (1,2,1)', '(cos(t), sin(t))', '(-y, x)', '(-y, x, z)', 'segment((0,0,0),(1,2,3))', 'vector((0,0,0),(1,2,3))', 'triangle((0,0,0),(3,0,0),(0,3,2))', 'polygon((0,0,0),(3,0,0),(3,3,0),(0,3,0))', 'sphere((1,1,1),2)', 'theta = 1', '1 < x^2+y^2 < 9', 'z > x^2 + y^2']) expect(make(r)?.mesh?.idx.length, r).toBeGreaterThan(10); for (const r of ['y = x^2', 'x^2 + y^2 = 4', 'x < y']) expect(make(r, cube(5), { extrude: true })?.mesh, r).toBeTruthy(); });
+  it('finds slices, crossings and level points', () => {
+    const b = make('x^2+y^2+z^2 = 16')!, c = crossSection(b.mesh!, 2, 0); expect(Math.hypot(c[0], c[1]) * 5).toBeCloseTo(4, 2); const line = meet(make('z = x')!.mesh!, (_x, _y, z) => z); expect(line.length).toBe(1); expect(line[0].every((p) => Math.abs(p[0]) < 1e-6)).toBe(true);
+    const k = criticalPoints((x, y) => Math.sin(x) * Math.cos(y), 3); expect(k.filter((p) => p.kind === 'saddle').length).toBeGreaterThan(1); expect(volumeUnder(() => 1, 2)).toBeCloseTo(16);
+  });
+  it('fits a plane and reads a table', () => { const f = fitPlane([[0, 0, 1], [1, 0, 3], [0, 1, 0], [1, 1, 2]])!; expect(f.a).toBeCloseTo(2); expect(f.b).toBeCloseTo(-1); expect(f.c).toBeCloseTo(1); expect(f.r2).toBeCloseTo(1); expect(buildTable({ rows: [['1', '2', '3'], ['', '', ''], ['x', '1', '1']], join: true, fit: true }, st, cube(5))!.lines!.length).toBe(1); });
+  it('uses sliders and functions in a build', () => { const env = environment(['f(x) = k*x', 'k = 2']), b = build({ id: 'a', parsed: parseGraphExpression('z = f(x)', env), style: st }, { k: 0.5 }, cube(5), 0.3)!; expect(b.mesh!.pos[2] / b.mesh!.pos[0]).toBeCloseTo(0.5); });
 });

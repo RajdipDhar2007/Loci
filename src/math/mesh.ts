@@ -288,3 +288,28 @@ export function cap(f: F3, axis: 0 | 1 | 2, c: number, L: number, n: number, fac
   }
   return B.done();
 }
+
+/** Keep the part of a mesh where g ≥ 0, with a clean edge. Points where g has no value are dropped. */
+export function trim(m: Mesh | null, g: F3): Mesh | null {
+  if (!m) return null; const n = m.pos.length / 3, v = new Float64Array(n), B = new Builder(), id = new Int32Array(n).fill(-1), memo = new Map<number, number>();
+  for (let i = 0; i < n; i++) { const q = g(m.pos[i * 3], m.pos[i * 3 + 1], m.pos[i * 3 + 2]); v[i] = Number.isNaN(q) ? -Infinity : q; }
+  const at = (i: number) => { if (id[i] < 0) id[i] = B.v(m.pos[i * 3], m.pos[i * 3 + 1], m.pos[i * 3 + 2], m.nor[i * 3], m.nor[i * 3 + 1], m.nor[i * 3 + 2]); return id[i]; };
+  const edge = (a: number, b: number) => {
+    if (a > b) { const t = a; a = b; b = t; } const key = a * n + b, got = memo.get(key); if (got !== undefined) return got;
+    const A = [0, 1, 2].map((c) => m.pos[a * 3 + c]), D = [0, 1, 2].map((c) => m.pos[b * 3 + c] - A[c]), up = v[a] >= 0; let lo = 0, hi = 1;
+    for (let s = 0; s < 18; s++) { const t = (lo + hi) / 2, q = g(A[0] + D[0] * t, A[1] + D[1] * t, A[2] + D[2] * t); if ((q >= 0) === up) lo = t; else hi = t; }
+    const t = (lo + hi) / 2, N = [0, 1, 2].map((c) => m.nor[a * 3 + c] * (1 - t) + m.nor[b * 3 + c] * t), l = Math.hypot(...N) || 1, r = B.v(A[0] + D[0] * t, A[1] + D[1] * t, A[2] + D[2] * t, N[0] / l, N[1] / l, N[2] / l); memo.set(key, r); return r;
+  };
+  for (let k = 0; k < m.idx.length; k += 3) {
+    const t = [m.idx[k], m.idx[k + 1], m.idx[k + 2]], inn = t.map((i) => v[i] >= 0), c = inn.filter(Boolean).length; if (!c) continue; if (c === 3) { B.i.push(at(t[0]), at(t[1]), at(t[2])); continue; }
+    const s = c === 1 ? inn.indexOf(true) : inn.indexOf(false), a = t[s], b = t[(s + 1) % 3], d = t[(s + 2) % 3], p = edge(a, b), q = edge(a, d);
+    if (c === 1) B.i.push(at(a), p, q); else B.i.push(p, at(b), at(d), p, at(d), q);
+  }
+  return B.done();
+}
+/** The same for lines. */
+export function trimLines(L: V3[][], g: F3): V3[][] {
+  const out: V3[][] = [];
+  for (const l of L) { let cur: V3[] = []; for (let i = 0; i < l.length; i++) { const p = l[i], on = g(...p) >= 0, q = l[i - 1]; if (q && on !== g(...q) >= 0) { let lo = 0, hi = 1; for (let s = 0; s < 20; s++) { const t = (lo + hi) / 2, r = g(q[0] + (p[0] - q[0]) * t, q[1] + (p[1] - q[1]) * t, q[2] + (p[2] - q[2]) * t) >= 0; if (r === !on) lo = t; else hi = t; } const t = on ? hi : lo; cur.push([q[0] + (p[0] - q[0]) * t, q[1] + (p[1] - q[1]) * t, q[2] + (p[2] - q[2]) * t]); if (!on) { out.push(cur); cur = []; } } if (on) cur.push(p); } out.push(cur); }
+  return out.filter((l) => l.length > 1);
+}
