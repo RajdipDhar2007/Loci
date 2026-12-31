@@ -4,7 +4,9 @@
 
 ### Every formula is a sculpture. Type one and walk around it.
 
-**[Open Loci in your browser](https://rajdipdhar2007.github.io/Loci/)** &nbsp;·&nbsp; free, no account, works offline after the first visit
+<a href="https://rajdipdhar2007.github.io/Loci/"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/art/button-still.webp"><img src="docs/art/button.webp" width="502" alt="Open Loci. Free, opens in your browser"></picture></a>
+
+No account, works offline after the first visit
 
 ![React 19](https://img.shields.io/badge/React_19-1F55D6?style=for-the-badge&logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript_6-12907F?style=for-the-badge&logo=typescript&logoColor=white)
